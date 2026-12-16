@@ -27,6 +27,9 @@ CK-FxSvf/FxSvf.h
 CK-Open-Filters/Filters.cpp
 CK-Open-Filters/Filters.h
  
+# CK-OscWT
+CK-OscWT/OscWT.cpp
+
 # CK-VoiceControl
 CK-VoiceControl/CK_VoiceControl.cpp
 CK-VoiceControl/CK_VoiceControl.h

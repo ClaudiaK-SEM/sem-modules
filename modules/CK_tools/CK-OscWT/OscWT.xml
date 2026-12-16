@@ -1,0 +1,37 @@
+<?xml version="1.0" ?>
+<PluginList>
+
+<!--WT Oscillator------------------------------------------------------------------>
+
+   <Plugin id="CK WT Oscillator" name="CK WT Osc" category="CK Tools" graphicsApi="none">
+    <Audio>
+      <Pin name="Pitch" datatype="float" rate="audio" default="0.5" />
+      <Pin name="PWM(W2)" datatype="float" rate="audio" default="0.5" />
+      <Pin name="Phase Mod" datatype="float" rate="audio" default="0.0" />
+      <Pin name="Sync or Gate" datatype="float" rate="audio" default="0.0" />
+      <Pin name="Int Sync Pitch" datatype="float" rate="audio" default="0.0" />
+      <Pin name="Waveform" datatype="enum" default="1" metadata="Sine,Saw,Ramp,Tri,Pulse,White,Pink" />
+      <Pin name="Sync Type" datatype="enum" default="0" metadata="off,Int(HQ),ExtSync" />
+      <Pin name="Sync Over Factor" datatype="enum" default="8" metadata="x2=2,x4=4,x8=8,x16=16" />
+      <Pin name="Bypass" datatype="bool" default="false" />
+      <Pin name="Reset Mode" datatype="enum" metadata="Free,Gate,GateVoice,Voice" />
+      <Pin name="Audio Out" datatype="float" rate="audio" direction="out" />
+      <Pin name="VoiceActive" datatype="float" private="true" isPolyphonic="true" hostConnect="Voice/Active" />
+      <Pin name="Volt Limit" datatype="enum" default="1" metadata="10,10.33,10.5" />
+      <Pin name="Sync DC off" datatype="enum" default="0" metadata="Off=0,On=1" />
+      <Pin name="WaveTable Path" direction="in" datatype="string" />
+      <Pin name="W1 SINE Type" direction="in" datatype="enum" default="0" metadata="SINE=0,TRI=1,SAW=2,SQR=3,FREE=4"/>
+      <Pin name="W1 SINE Number" direction="in" datatype="enum" default="0" metadata="range 0,255"/>
+      <Pin name="W2 SAW(PWM) Type" direction="in" datatype="enum" default="2" metadata="SINE=0,TRI=1,SAW=2,SQR=3,FREE=4"/>
+      <Pin name="W2 SAW(PWM) Number" direction="in" datatype="enum" default="2" metadata="range 0,255"/>
+      <Pin name="W3 TRI Type" direction="in" datatype="enum" default="1" metadata="SINE=0,TRI=1,SAW=2,SQR=3,FREE=4"/>
+      <Pin name="W3 TRI Number" direction="in" datatype="enum" default="3" metadata="range 0,255"/>
+      <Pin name="PWM(2-2)DC off" datatype="enum" default="0" metadata="Off=0,On=1" />
+      <Pin name="PWM(2-2)Level" datatype="float" rate="audio" default="2.0" />
+      <Pin name="PWM(Mix 2->3)" datatype="enum" default="0" metadata="Off=0,On=1" />
+      <Pin name="Sync less CPU" datatype="enum" default="1" metadata="Off=0,On=1" />
+      <!--<Pin name="WaveTable Quality" direction="in" datatype="enum" default="2" metadata="LOW=1,MED=2,HI=3"/>-->
+    </Audio>
+  </Plugin>
+
+</PluginList>

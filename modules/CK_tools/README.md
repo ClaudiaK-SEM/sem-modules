@@ -1,37 +1,38 @@
-Last update, version 1.13: 20/10/2026
+Last update, version 1.14: 12/12/2026
 
-Source code of 21 SEM modules, grouped in only one SEM.
-Include my SampleOscillator3 prefab extracted of my Kx PolyMod plug-in! Inside the SEM, there is midi modules, tools modules and my customized SE modules for special features :  Scope V4 (with variable buffer), WaveRecorder3 (Kx Wavetracer sampling features), sampleoscillator3 (GUI SF2 loading to avoid DSP drops), new Polyblep oscillator with my 8 order IIR filters done with Winfilter (Chebychev, fc 20k, fs 384k rp 0.5dB, fs 192k rp 1dB, fs 96k rp 1dB) to add oversampling features on this one.
+Source code of 22 SEM modules, grouped in only one SEM.
+Include my SampleOscillator3 prefab extracted of my Kx PolyMod plug-in! Inside the SEM, there is midi modules, tools modules and my customized SE modules for special features :  Scope V4 (with variable buffer), WaveRecorder3 (Kx Wavetracer sampling features), sampleoscillator3 (GUI SF2 loading to avoid DSP drops), Polyblep oscillator with my 8 order IIR filters done with Winfilter (Chebychev, fc 20k, fs 384k rp 0.5dB, fs 192k rp 1dB, fs 96k rp 1dB) to add oversampling features on this one.
+Recently I added a new oscillator module, Osc WT, based on my oscillator code to read the wavetables done with the Kx WaveTracer plugin (*.kxw).
 
 
-1/10/2024:
+2024/10/01:
 - Filters added, main sources available based on various "old" code found on archives from musicdsp.org but reworked a lot, fine tuning of cut off frequency, control of resonance level, oversampling, etc... Only the main filters are inside the source files (Moog, MoogLadder, SVF). 
 All SE Modular ME filters are compiled inside the SEM (Moog, MoogLadder, SVF, CS, VCS, various filters of my freeware plugins released since many years.
 
-10/11/2024: Update of Polyblep oscillator: 
+2024/11/10: Update of Polyblep oscillator: 
 - "ResetF();"  added in "int32_t MP_STDCALL open()", Shared lookup tables used now and same sleep process like OscillatorHD.
 
-20/12/2024: Update of CK Open Filters: 
+2024/20/12: Update of CK Open Filters: 
 - onSetPins(void) modified,"ResetVoice();" added when "res_mode.isUpdated()". Improvement of MgLnr and MgL filters stability (cut off limited to 10.4 volts instead of 10.5 volts).
 
-02/02/2025: Update of Polyblep oscillator:
+2025/02/02: Update of Polyblep oscillator:
 - Shared lookup tables not used, regression, possible Cubase 12 initialisation bug with shared lookup tables (Yamaha ASIO drivers + Intel CPU), observed on a complex session with a lot of SE PolyMod KX plugin instances (built with SE 1.4709), like my usual tracks of course.
 
-17/02/2025: Update of filters:
+2025/02/17: Update of filters:
 - More robust initialisation of shared lookup tables (mutex) and better implementation of voice reset.
 
-31/10/2025: Update of SoundFontOscillator3:
+2025/10/31: Update of SoundFontOscillator3:
 - Now it supports independent loop points for stereo samples -> last Jeff's code
 - A crossfade has been added to the end of the loop to prevent clicks if the loop end point is too close to the end of the sample data (interpolation related bug) -> last DAM's code, I adapted the DAM's fix to the last Jeff's code.
 https://groups.io/g/synthedit/topic/sf2_player_sample_oscillator/114888390
 
-01/08/2026:
+2026/08/01:
 - x16 Path Memory module added, I built this module to force my plugins to use an absolute path in place of the relative path saved in my old presets, so even if the path saved in preset will not change if the user do nothing, with this feature I can retrieve all x16 files, just I must copy them inside the X16 folder of the plugin. So I can use it also for the waveforms files. The user can choose between a relative path or an absolute path, nice for SE 1.5 or SE 1.6.
 - SampleOscillator3, ID error during program change or preset loading if the SF2 filename does not change when the plugin GUI is open.
 To solve this bug I added an input Int GUI pin, so if the preset name is changed even the SF2 name is not changed, the SF2 is loaded with the GUI thread. I added also a random generator in some processes of my KX_INIT_PrgChange module for do this.
 In my main plugins built with SE 1.4 each preset generates an ID random number, I use it to detect when the preset is changed.
 
-24/09/2026: all sources of CK_Tools SEM on GitHub:
+2026/09/24: all sources of CK_Tools SEM on GitHub:
 - All CK AllFilters module added, total of 39 filters, all tuned with love ^^, include my Synthi filters!
 - CK-VoiceControl DSP/GUI module added, I created this module to replace the old MidiToCv and the boring PolyphonyControl module. The DSP pins control the hostconnect GUI pins by using a simple BlobToGui parameter to the GUI.
 Possibility to have the settings like old MidiToCv module: Portamento amount, Glide Rate and Auto Glide, by this way it will be more easy to replace the old MidiToCv for using the poly glide feature and to avoid the hassle to use out GUI pins of PolyphonyControl module.
@@ -40,16 +41,26 @@ Note: after lot of tests my MidiToCv project is aborted, replaced by the last CK
 - Multi-Platform releases (Windows, Apple, Linux) built on GitHub, repository base from:
 https://github.com/JeffMcClintock/synthedit-module-example
 
-17/10/2026:
+2026/10/17:
 - Improved the SampleOscillator module. Checked the GUI loading code and the different use cases to update it in the CK_tools.sem as well (GitHub update). Now a single internal parameter "LoadToGui" is used to trigger the loading of SoundFont files by the GUI thread. 
 - Updated the AbsToRel module used to recover external file paths.
 - Kx Delay3 module added: hi quality Delay with pan, stereo and mono outputs.
 - KxModX16 and KxModCS-8 midi modules added: simple code to allocate Midi notes to control the polyphony by Midi.
 - CK-FxSvf Filters added: SVF, Eq and AllPass filters.
 
-20/10/2026:
--Fixed bug on module AbsToRel if the volume of AbsPath doesn't exist.
+2026/10/20:
+- Fixed bug on module AbsToRel if the volume of AbsPath doesn't exist.
 
+2026/12/12
+
+*	**WaveTable Oscillator:**
+- Added a new oscillator module, **Osc WT**, based on CK oscillator code to read high quality wavetables done with the Kx WaveTracer plugin (*.kxw). This one permits to use same wavetables of my plugins and to use also the internal Sync or external Sync without alias SNR (<=80dBFs), a lot creative options for analog sounding.
+
+*	**PolyBlep Oscillator:**
+- Added DC offset filter.
+- Improvement of external sync, this one is pretty usable now.
+- Less CPU use with SINE processes.
+- Phase mod same of OscillatorHD, phase, etc...
 
 But I did another one here to compile grouped SEM modules like I do usually:
 https://github.com/ClaudiaK-SEM/sem-modules

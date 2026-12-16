@@ -6,6 +6,8 @@
 
 #define NCoef 8
 
+//#include <mutex>
+
 /*
 PolyBLEP Waveform generator ported from the Jesusonic code by Tale
 http://www.taletn.com/reaper/mono_synth/
@@ -40,15 +42,14 @@ Claudia Kalensky (KX77FREE) 09 2024 modifications list:
 - Added C.Kalensky's oversampling IIR filters (built with Winfilter), all oscillator cycles are oversampled up x16.
 
 - Added Internal Sync and External Sync processes.
-To use Internal Sync you must connect and use SyncPitch input with same values of the pitch of master oscillator.
+->2026/12 solved (To use Internal Sync you must connect and use SyncPitch input with same values of the pitch of master oscillator.
 External Sync is less quality vs SE oscillator in oversampled container, that's works but I need to find a good
 way to calculate the Master pitch based on the Sync input signal, I did that but the phase of Master oscillator is always changing
-and that increases the aliasing noise...
-So waiting I find something good I set the reset phase to 0 but that increases the aliasing noise vs the Internal Sync.
+and that increases the aliasing noise).
+->2026/12 done(So waiting I find something good I set the reset phase to 0 but that increases the aliasing noise vs the Internal Sync.)
 Internal Sync quality with x4 oversampling (96k*4=384k) is similar or better of SE oscillator in oversampled x8 container
 (48k*8=384k, SE uses always a multiple of 44.1k or 48k when you set its oversampling factor).
 Internal Sync uses less CPU use because only the wave cycle are oversampled and only one down filter is used.
-With the SE PolyMod KX and the SE Modular ME plugins, I use only Internal Sync, never the External Sync with this module.
 I limited the oversampling factor to 16 and when the samplerate is equal or upper than 176.4k, this one is divised by two
 to optimize the plugin CPU use ^^.
 
@@ -58,10 +59,15 @@ to optimize the plugin CPU use ^^.
 - Fully tested on SE PolyMod KX and SE Modular ME vst3 plugins.
 
 The modified sources are available on :
-http://kx77free.free.fr/data/Some-KX77FREE-sem-source-code.zip
+https://kx77free.pages-perso.free.fr/data/Some-KX77FREE-sem-source-code.zip
 
 The releases are done with Code::Blocks and MSV 2022, Stable SDK, this module is included inside the
 X64 CK KX77FREE Tools.sem
+
+2026/12:
+- Added HP filter set at -2.5 volts to kill DC offset to oscillator using Sync with on off.
+- Improvement of Sine processes
+- DC constant on Pulse waveform
 
 */
 
@@ -74,11 +80,29 @@ inline T square_number(const T &x) {
 	return x * x;
 }
 
-template<typename T>
+/*template<typename T>
 inline int64_t bitwiseOrZero(const T &t) {
 	return static_cast<int64_t>(t) | 0;
+}*/
+
+template<typename T>
+inline int64_t bitwiseOrZero(const T &t) {
+	return static_cast<int64_t>(t);
 }
 
+//Prevent negative phase mod
+inline double warp(double t)
+{
+    if (t >= 1.0)t -= 1.0;
+    if (t <= 0.0)t += 1.0;
+    return t;
+}
+inline double warp2(double t)
+{
+    if (t >= 2.0)t -= 2.0;
+    if (t <= 0.0)t += 2.0;
+    return t;
+}
 // Adapted from "Phaseshaping PolyBlepOsc Algorithms for Musical Sound
 // Synthesis" by Jari Kleimola, Victor Lazzarini, Joseph Timoney, and Vesa
 // Valimaki.
@@ -215,8 +239,7 @@ class PolyBlepOsc : public MpBase2
 	FloatInPin pinVoiceActive;
     IntInPin pinVoltLimit;
     AudioInPin pinCutOff;
-
-
+	IntInPin pinHP;
 
 	/*enum Waveform {
 		SINE,
@@ -253,7 +276,21 @@ class PolyBlepOsc : public MpBase2
     int m_ResetMode=-1;
     int m_VoltLimit=-1;
 
+	double FreqInc;
+	double FreqIncSync;
 
+	//double Ft = 0.0; // The current phase [0.0..1.0) of the PolyBlepOscWT.
+	double t = 0.0; // The current phase [0.0..1.0) of the PolyBlepOscWT.
+	double Mt = 0.0; // The current phase [0.0..1.0) of the PolyBlepOscWT.
+
+    float prev_tuning=-100.f;
+    float prev_tuning2=-100.f;
+    float mcut=-100.f;
+
+    //for testing sync pitch
+    //int countF=0;
+    //double Mfreq;
+    //double OverSpl;
 
 	unsigned int random;
 	// pink noise stuff
@@ -265,31 +302,14 @@ class PolyBlepOsc : public MpBase2
 	float buf5=0.0f;
 
 
-	double FreqInc;
-	double FreqIncSync;
-	double t = 0.0; // The current phase [0.0..1.0) of the PolyBlepOsc.
-	double Mt = 0.0; // The current phase [0.0..1.0) of the PolyBlepOsc.
-	//double Ft = 0.0; // The current phase [0.0..1.0) of the PolyBlepOsc.
-
-
-    //for testing sync pitch
-    //int countF=0;
-    //double Mfreq;
-    //double OverSpl;
-
-
     int loopI;
     int loopJ;
     int OverFactor;
     double sampleRate;
     //double OneHertz;
 
-    float prev_tuning=-100.f;
-    float prev_tuning2=-100.f;
-
-
     double volt_tbl[20608];
-    double sine_tbl[10508];
+    //double sine_tbl[10508];
     float p6_tbl[10508];
 
     //double saw_tbl[10008];
@@ -299,12 +319,12 @@ class PolyBlepOsc : public MpBase2
 	//double* sine_tbl = {};
 	//float* p6_tbl = {};
 
-
-    float mcut=-100.f;
-
-    float fp6;
-    float yp6;
-
+    //double Lfp6;
+    double fp6;
+    double yp6;
+    double fp6b;
+    double yp6b;
+    double hp;
 
     double delay_inI;
     double delay_inJ;
@@ -346,74 +366,53 @@ class PolyBlepOsc : public MpBase2
     double UoverB[16];
 
 
-
 public:
-	PolyBlepOsc()
-	{
-		initializePin( pinPitch );
-		initializePin( pinPulseWidth );
-        initializePin( pinPhaseMod );
-		initializePin( pinSyncIn );
-		initializePin( pinSyncPitch );
-        initializePin( pinWaveform );
-		initializePin( pinSyncMode );
-		initializePin( pinOverFactor );
-		initializePin( pinBypass );
-		initializePin( pinResetMode );
-		initializePin( pinAudioOut );
-		initializePin( pinVoiceActive );
-		initializePin( pinVoltLimit );
-        initializePin( pinCutOff );
-	}
-
-	int32_t MP_STDCALL open() override
-	{
-
-		Volt();
+PolyBlepOsc()
+{
+    initializePin( pinPitch );
+    initializePin( pinPulseWidth );
+    initializePin( pinPhaseMod );
+    initializePin( pinSyncIn );
+    initializePin( pinSyncPitch );
+    initializePin( pinWaveform );
+    initializePin( pinSyncMode );
+    initializePin( pinOverFactor );
+    initializePin( pinBypass );
+    initializePin( pinResetMode );
+    initializePin( pinAudioOut );
+    initializePin( pinVoiceActive );
+    initializePin( pinVoltLimit );
+    initializePin( pinCutOff );
+    initializePin( pinHP );
+}
+int32_t MP_STDCALL open() override
+{
 
 
-        /*//test of shared lookup tables, actually for testing SE 1.5566
-        int32_t needInitialize = 0;
-        getHost()->allocateSharedMemory( L"CK_osc_volt", (void**)&volt_tbl, getSampleRate(), 20608*sizeof(double), needInitialize );
+    //static std::mutex safeInit;
+    //std::lock_guard<std::mutex> lock(safeInit);
 
-        int32_t needInitialize1 = 0;
-        getHost()->allocateSharedMemory( L"CK_osc_sine", (void**)&sine_tbl, getSampleRate(), 10508*sizeof(double), needInitialize1 );
 
-        int32_t needInitialize2 = 0;
-        getHost()->allocateSharedMemory( L"CK_LP6_coef", (void**)&p6_tbl, getSampleRate(), 10508*sizeof(float), needInitialize2 );
+    /* //getSampleRate() test not robust on this module-> Must checked more !
+    int32_t needInitialize = 0;
+    getHost()->allocateSharedMemory( L"CK_osc_volt", (void**)&volt_tbl, getSampleRate(), 20608*sizeof(double), needInitialize );
 
-        //only one test to optimize the look up tables build
-        if( needInitialize )
-        {
-        sampleRate=getSampleRate();
-        double OneHertz =1.0 /sampleRate; //f = 1 hertz
-            for(int i=-10000;i<10600;i++)//10.5 volts = 10500 + 100 secure spl
-            {
-            double volt=double(i)*0.001f;
-            volt_tbl[i+10000]=(440.0*pow(2.0,volt-5.0)*OneHertz);
-            }
+    //int32_t needInitialize1 = 0;
+    //getHost()->allocateSharedMemory( L"CK_osc_sine", (void**)&sine_tbl, getSampleRate(), 10508*sizeof(double), needInitialize1 );
 
-            for(int i=0;i<10501;i++)// no pb for sine_tbl to calculate up to 1.05
-            {
-            float volt=float(i*0.001);
-            float f=440.0f*powf(2.0f,(volt-5.0f));
-            float maxf=f/sampleRate;
-            p6_tbl[i] = expf(-TWO_PI * maxf);
-            double x=double(i*0.0001);
-            sine_tbl[i]=sin(TWO_PI * x);
-            //saw_tbl[i]=x;
-            }
-        }*/
+    int32_t needInitialize2 = 0;
+    getHost()->allocateSharedMemory( L"CK_LP6_coef", (void**)&p6_tbl, getSampleRate(), 10508*sizeof(float), needInitialize2 );
 
-		ResetF();
-
-		return MpBase2::open();
-	}
-
-    void Volt()
+    //only one test to optimize the look up tables build
+    if( needInitialize2 )
     {
     sampleRate=getSampleRate();
+
     double OneHertz =1.0 /sampleRate; //f = 1 hertz
+
+        double f2=440.0*pow(2.0,(-2.5-5.0));
+        double maxf2=f2/sampleRate;
+        fp6b = exp(-TWO_PI * maxf2);
 
         for(int i=-10000;i<10600;i++)//10.5 volts = 10500 + 100 secure spl
         {
@@ -427,53 +426,231 @@ public:
         float f=440.0f*powf(2.0f,(volt-5.0f));
         float maxf=f/sampleRate;
         p6_tbl[i] = expf(-TWO_PI * maxf);
-        double x=double(i*0.0001);
-        sine_tbl[i]=sin(TWO_PI * x);
+        //double x=double(i*0.0001);
+        //sine_tbl[i]=sin(TWO_PI * x);
         //saw_tbl[i]=x;
         }
-    }
+    }*/
 
-    void ResetF()
+    zeroSamplesCounter = 0;//need for sleep process like OscillatorHD
+
+    // to be sure that the if() pin tests  works !!
+    m_Waveform=-1;// -1 doesn't exist in the enum lists
+    m_SyncMode=-1;
+    m_OverFactor=-1;
+    m_Bypass=true;
+    m_ResetMode=-1;
+    m_VoltLimit=-1;
+
+    msync=0.0;
+    t = 0.0; // The current phase [0.0..1.0) of the PolyBlepOscWT.
+    Mt = 0.0; // The current phase [0.0..1.0) of the PolyBlepOscWT.
+
+    prev_tuning=-100.f;
+    prev_tuning2=-100.f;
+    mcut=-100.f;
+
+    buf0=0.0f;
+    buf1=0.0f;
+    buf2=0.0f;
+    buf3=0.0f;
+    buf4=0.0f;
+    buf5=0.0f;
+
+
+    Volt();
+
+    ResetF();
+
+    return MpBase2::open();
+}
+void Volt()
+{
+
+    sampleRate=getSampleRate();
+
+    double OneHertz =1.0 /sampleRate; //f = 1 hertz
+
+    double f2=440.0*pow(2.0,(-2.5-5.0));
+    double maxf2=f2/sampleRate;
+    fp6b = exp(-TWO_PI * maxf2);
+
+    for(int i=-10000;i<10600;i++)//10.5 volts = 10500 + 100 secure spl
     {
-
-        msync=0;
-        delay_inI=0;
-        delay_inJ=0;
-        yp6=0.0f;
-
-        int n;
-        //shift the old samples
-        for(n=NCoef; n>0; n--)
-        {
-        AxD2[n] = 0.;
-        AyD2[n] = 0.;
-        AxD4[n] = 0.;
-        AyD4[n] = 0.;
-        AxD8[n] = 0.;
-        AyD8[n] = 0.;
-        BxD2[n] = 0.;
-        ByD2[n] = 0.;
-        BxD4[n] = 0.;
-        ByD4[n] = 0.;
-        BxD8[n] = 0.;
-        ByD8[n] = 0.;
-
-        AxU2[n] = 0.;
-        AyU2[n] = 0.;
-        AxU4[n] = 0.;
-        AyU4[n] = 0.;
-        AxU8[n] = 0.;
-        AyU8[n] = 0.;
-        BxU2[n] = 0.;
-        ByU2[n] = 0.;
-        BxU4[n] = 0.;
-        ByU4[n] = 0.;
-        BxU8[n] = 0.;
-        ByU8[n] = 0.;
-
-       }
+    double volt=double(i)*0.001f;
+    volt_tbl[i+10000]=(440.0*pow(2.0,volt-5.0)*OneHertz);
     }
 
+    for(int i=0;i<10501;i++)// no pb for sine_tbl to calculate up to 1.05
+    {
+    float volt=float(i*0.001);
+    float f=440.0f*powf(2.0f,(volt-5.0f));
+    float maxf=f/sampleRate;
+    p6_tbl[i] = expf(-TWO_PI * maxf);
+    //double x=double(i*0.0001);
+    //sine_tbl[i]=sin(TWO_PI * x);
+    //saw_tbl[i]=x;
+    }
+}
+void ResetF()
+{
+
+    msync=0;
+    delay_inI=0;
+    delay_inJ=0;
+    yp6=0.0f;
+
+    int n;
+    //shift the old samples
+    for(n=NCoef; n>0; n--)
+    {
+    AxD2[n] = 0.;
+    AyD2[n] = 0.;
+    AxD4[n] = 0.;
+    AyD4[n] = 0.;
+    AxD8[n] = 0.;
+    AyD8[n] = 0.;
+    BxD2[n] = 0.;
+    ByD2[n] = 0.;
+    BxD4[n] = 0.;
+    ByD4[n] = 0.;
+    BxD8[n] = 0.;
+    ByD8[n] = 0.;
+
+    AxU2[n] = 0.;
+    AyU2[n] = 0.;
+    AxU4[n] = 0.;
+    AyU4[n] = 0.;
+    AxU8[n] = 0.;
+    AyU8[n] = 0.;
+    BxU2[n] = 0.;
+    ByU2[n] = 0.;
+    BxU4[n] = 0.;
+    ByU4[n] = 0.;
+    BxU8[n] = 0.;
+    ByU8[n] = 0.;
+
+   }
+}
+void subProcessSineNoSync(int sampleFrames)
+{
+		// get pointers to in/output buffers.
+
+
+		auto pitch = getBuffer(pinPitch);
+		auto pulseWidth = getBuffer(pinPulseWidth);
+		auto phaseMod = getBuffer(pinPhaseMod);
+		auto syncIn = getBuffer(pinSyncIn);
+		auto syncPitch = getBuffer(pinSyncPitch);
+		auto audioOut = getBuffer(pinAudioOut);
+		//auto cutoff = getBuffer(pinCutOff);
+
+		for (int sf = sampleFrames; sf > 0; --sf)
+		{
+
+                if (*pitch != prev_tuning && *pitch>=-1.0f )
+                {
+                prev_tuning = *pitch;
+                float tuning2=*pitch*10.0f;
+                if(tuning2>=VoltLimit)tuning2=VoltLimit;//10,10.33,10.5
+
+                double fvoltconv=10000.0f+(tuning2*1000.0f);
+                int voltconv=int(fvoltconv);
+                double fract_voltconv=fvoltconv-double(voltconv);
+                FreqInc =volt_tbl[voltconv]+(fract_voltconv*(volt_tbl[voltconv+1]-volt_tbl[voltconv]));
+                //FreqInc/=OverFactor;
+
+                // check CPU use, result that uses more CPU
+                //FreqInc=440.0*pow(2.0,tuning2-5.0)*OneHertz;
+                //FreqInc=13.75*pow(2.0,tuning2)*OneHertz;
+                }
+
+                /*if (*syncPitch != prev_tuning2 && *syncPitch>=-1.0f && pinSyncMode==1)
+                {
+                prev_tuning2 = *syncPitch;
+                float tuning2=*syncPitch*10.0f;
+                if(tuning2>=VoltLimit)tuning2=VoltLimit;
+
+                double fvoltconv=10000.0f+(tuning2*1000.0f);
+                int voltconv=int(fvoltconv);
+                double fract_voltconv=fvoltconv-double(voltconv);
+                FreqIncSync =volt_tbl[voltconv]+(fract_voltconv*(volt_tbl[voltconv+1]-volt_tbl[voltconv]));
+                FreqIncSync/=OverFactor;
+                }*/
+
+                /*if(*cutoff !=mcut)
+                {
+                mcut = *cutoff;
+                float cut_in=*cutoff;
+                if(cut_in>1.05f )cut_in=1.05f;
+                if(cut_in<0.0f)cut_in=0.0f;
+
+                float float_fk0=cut_in*10000.0f;
+                int fk0=int(float_fk0);
+                float fract_fk0=float_fk0-float(fk0);
+                fp6 =p6_tbl[fk0]+(fract_fk0*(p6_tbl[fk0+1]-p6_tbl[fk0]));// LP one pole
+                //fp6b=p6_tbl[0];//HP filter to delete DC offset
+                }*/
+
+
+                double PM=-*phaseMod;
+                if(PM<-1.0)PM=-1.0;
+                if(PM>1.0)PM=1.0;
+
+
+                if(pinResetMode==1 || pinResetMode==2)
+                {
+                    if (msync<=0.0f && *syncIn>0.0f) t = 0;
+                }
+
+
+                //for (int j=1; j<2+1; j++)
+                //{
+
+
+                    //for (int i=1; i<loopI+1; i++)
+                    //{
+
+                        //if(pinSyncMode==1 && Mt < FreqIncSync)t = Mt*(FreqInc/FreqIncSync);
+
+
+                        double Pht=t+PM;
+                        //Pht -= bitwiseOrZero(Pht);
+                        Pht = warp(Pht);
+
+                        //double s=Pht*10000.0f;
+                        //int ints=int(s);
+                        //double fracts=s-double(ints);
+                        //double y = (sine_tbl[ints]+(fracts*(sine_tbl[ints+1]-sine_tbl[ints])))*0.5;
+                        double y = sin(TWO_PI *Pht)*0.5;
+
+                        t += FreqInc;
+                        t -= bitwiseOrZero(t);
+                        //Mt += FreqIncSync;
+                        //Mt -= bitwiseOrZero(Mt);
+
+
+
+                    //if(OverFactor==4)overA[i]=AiirD_2(y);
+                    //if(OverFactor==8)overA[i]=AiirD_4(y);
+                    //if(OverFactor==16)overA[i]=AiirD_8(y);
+                    //}
+                //overB[j]=BiirD_2(overA[1]);
+                //}
+
+                        *audioOut = float(y);
+
+                        msync=*syncIn;
+
+			++pitch;
+			++pulseWidth;
+			++phaseMod;
+			++syncIn;
+			++syncPitch;
+			++audioOut;
+            //++cutoff;
+		}
+}
 void subProcessSine(int sampleFrames)
 {
 		// get pointers to in/output buffers.
@@ -527,13 +704,13 @@ void subProcessSine(int sampleFrames)
                 float float_fk0=cut_in*10000.0f;
                 int fk0=int(float_fk0);
                 float fract_fk0=float_fk0-float(fk0);
-                fp6 =p6_tbl[fk0]+(fract_fk0*(p6_tbl[fk0+1]-p6_tbl[fk0]));
+                fp6 =p6_tbl[fk0]+(fract_fk0*(p6_tbl[fk0+1]-p6_tbl[fk0]));// LP one pole
                 }
 
 
-                float PM=-(*phaseMod*0.5f);
-                if(PM<-0.5f)PM=-0.5f;
-                if(PM>0.5f)PM=0.5f;
+                double PM=-*phaseMod;
+                if(PM<-1.0)PM=-1.0;
+                if(PM>1.0)PM=1.0;
 
 
                 if(pinResetMode==1 || pinResetMode==2)
@@ -550,22 +727,25 @@ void subProcessSine(int sampleFrames)
                     {
 
 
-                        if(pinSyncMode==1 && Mt < FreqIncSync)t = Mt*(FreqInc/FreqIncSync);
+                        //if(pinSyncMode==1 && Mt < FreqIncSync)t = Mt*(FreqInc/FreqIncSync);
 
 
                         double Pht=t+PM;
-                        Pht -= bitwiseOrZero(Pht);
+                        //Pht -= bitwiseOrZero(Pht);
+                        Pht = warp(Pht);
 
-                        double s=Pht*10000.0f;
-                        int ints=int(s);
-                        double fracts=s-double(ints);
-                        double y = (sine_tbl[ints]+(fracts*(sine_tbl[ints+1]-sine_tbl[ints])))*0.5;
-                        //double y = (std::sin(TWO_PI *Pht))*0.5;
+                        //double s=Pht*10000.0f;
+                        //int ints=int(s);
+                        //double fracts=s-double(ints);
+                        //double y = (sine_tbl[ints]+(fracts*(sine_tbl[ints+1]-sine_tbl[ints])))*0.5;
+                        double y = sin(TWO_PI *Pht)*0.5;
 
 
                         t += FreqInc;
                         t -= bitwiseOrZero(t);
+
                         Mt += FreqIncSync;
+                        if (Mt>=1.0 && pinSyncMode==1)t=(FreqInc/FreqIncSync)*(Mt-1.0);
                         Mt -= bitwiseOrZero(Mt);
 
 
@@ -577,136 +757,13 @@ void subProcessSine(int sampleFrames)
                 overB[j]=BiirD_2(overA[1]);
                 }
 
-               //*audioOut=overB[1];
-                yp6 = float(overB[1]) + fp6 * ( yp6 - float(overB[1]) );
-                *audioOut = yp6;
+                double out = overB[1];
+                yp6 = out + fp6 * ( yp6 - out );// LP
+                yp6b = yp6 + fp6b * ( yp6b - yp6 );//HP
+                *audioOut = float(yp6-(yp6b*hp));
 
                 msync=*syncIn;
 
-			// Increment buffer pointers.
-			++pitch;
-			++pulseWidth;
-			++phaseMod;
-			++syncIn;
-			++syncPitch;
-			++audioOut;
-            ++cutoff;
-		}
-}
-void subProcessSaw(int sampleFrames)
-{
-		// get pointers to in/output buffers.
-		auto pitch = getBuffer(pinPitch);
-		auto pulseWidth = getBuffer(pinPulseWidth);
-		auto phaseMod = getBuffer(pinPhaseMod);
-		auto syncIn = getBuffer(pinSyncIn);
-		auto syncPitch = getBuffer(pinSyncPitch);
-		auto audioOut = getBuffer(pinAudioOut);
-		auto cutoff = getBuffer(pinCutOff);
-
-		for (int s = sampleFrames; s > 0; --s)
-		{
-
-
-                if (*pitch != prev_tuning && *pitch>=-1.0f )
-                {
-                prev_tuning = *pitch;
-                float tuning2=*pitch*10.0f;
-                if(tuning2>=VoltLimit)tuning2=VoltLimit;
-
-                double fvoltconv=10000.0f+(tuning2*1000.0f);
-                int voltconv=int(fvoltconv);
-                double fract_voltconv=fvoltconv-double(voltconv);
-                FreqInc =volt_tbl[voltconv]+(fract_voltconv*(volt_tbl[voltconv+1]-volt_tbl[voltconv]));
-                FreqInc/=OverFactor;
-                }
-
-                if (*syncPitch != prev_tuning2 && *syncPitch>=-1.0f && pinSyncMode==1)
-                {
-                prev_tuning2 = *syncPitch;
-                float tuning2=*syncPitch*10.0f;
-                if(tuning2>=VoltLimit)tuning2=VoltLimit;
-
-                double fvoltconv=10000.0f+(tuning2*1000.0f);
-                int voltconv=int(fvoltconv);
-                double fract_voltconv=fvoltconv-double(voltconv);
-                FreqIncSync =volt_tbl[voltconv]+(fract_voltconv*(volt_tbl[voltconv+1]-volt_tbl[voltconv]));
-                FreqIncSync/=OverFactor;
-                }
-
-                if(*cutoff !=mcut)
-                {
-                mcut = *cutoff;
-                float cut_in=*cutoff;
-                if(cut_in>1.05f )cut_in=1.05f;
-                if(cut_in<0.0f)cut_in=0.0f;
-
-                float float_fk0=cut_in*10000.0f;
-                int fk0=int(float_fk0);
-                float fract_fk0=float_fk0-float(fk0);
-                fp6 =p6_tbl[fk0]+(fract_fk0*(p6_tbl[fk0+1]-p6_tbl[fk0]));
-                }
-
-
-                float PM=-(*phaseMod*0.5f);
-                if(PM<-0.5f)PM=-0.5f;
-                if(PM>0.5f)PM=0.5f;
-
-                if(pinResetMode==1 || pinResetMode==2)
-                {
-                    if (msync<=0.0f && *syncIn>0.0f)Mt= t = 0;
-                }
-
-                for (int j=1; j<2+1; j++)
-                {
-
-                    for (int i=1; i<loopI+1; i++)
-                    {
-
-                        if(pinSyncMode ==1 && Mt < FreqIncSync)t = Mt*(FreqInc/FreqIncSync);
-
-                        double Pht=t+PM;
-                        Pht -= bitwiseOrZero(Pht);
-
-                        double _t = Pht + 0.5;
-                        _t -= bitwiseOrZero(_t);
-
-                        //double y = 2 * _t - 1;
-                        //y -= blep(_t, FreqInc);
-                        //y*=0.5;
-
-                         //double y = 2 * _t - 1;
-                        //y -= blep(_t, FreqInc);
-                        //y*=-0.5;
-
-                        double y = 1 - 2 * _t;
-                        y += blep(_t, FreqInc);
-                        y*=0.5;
-
-
-                        t += FreqInc;
-                        Mt += FreqIncSync;
-                        t -= bitwiseOrZero(t);
-                        Mt -= bitwiseOrZero(Mt);
-
-
-                    overA[i]=y;
-                    if(OverFactor==4)overA[i]=AiirD_2(y);
-                    if(OverFactor==8)overA[i]=AiirD_4(y);
-                    if(OverFactor==16)overA[i]=AiirD_8(y);
-                    }
-                overB[j]=BiirD_2(overA[1]);
-                }
-
-
-               //*audioOut=overB[1];
-                yp6 = float(overB[1]) + fp6 * ( yp6 - float(overB[1]) );
-                *audioOut = yp6;
-
-                msync=*syncIn;
-
-
-			// Increment buffer pointers.
 			++pitch;
 			++pulseWidth;
 			++phaseMod;
@@ -730,6 +787,7 @@ void subProcessRamp(int sampleFrames)
 		for (int s = sampleFrames; s > 0; --s)
 		{
 
+
                 if (*pitch != prev_tuning && *pitch>=-1.0f )
                 {
                 prev_tuning = *pitch;
@@ -766,12 +824,13 @@ void subProcessRamp(int sampleFrames)
                 float float_fk0=cut_in*10000.0f;
                 int fk0=int(float_fk0);
                 float fract_fk0=float_fk0-float(fk0);
-                fp6 =p6_tbl[fk0]+(fract_fk0*(p6_tbl[fk0+1]-p6_tbl[fk0]));
+                fp6 =p6_tbl[fk0]+(fract_fk0*(p6_tbl[fk0+1]-p6_tbl[fk0]));// LP one pole
                 }
 
-                float PM=-(*phaseMod*0.5f);
-                if(PM<-0.5f)PM=-0.5f;
-                if(PM>0.5f)PM=0.5f;
+
+                double PM=-*phaseMod;
+                if(PM<-1.0)PM=-1.0;
+                if(PM>1.0)PM=1.0;
 
                 if(pinResetMode==1 || pinResetMode==2)
                 {
@@ -784,32 +843,144 @@ void subProcessRamp(int sampleFrames)
                     for (int i=1; i<loopI+1; i++)
                     {
 
-                        if(pinSyncMode ==1 && Mt < FreqIncSync)t = Mt*(FreqInc/FreqIncSync);
+                        //if(pinSyncMode ==1 && Mt < FreqIncSync)t = Mt*(FreqInc/FreqIncSync);
+
+                        double Pht=t+PM;
+                        //Pht -= bitwiseOrZero(Pht);
+                        Pht=warp(Pht);
+
+                        //double _t = Pht + 0.5;
+                        //_t -= bitwiseOrZero(_t);
+
+                        double y = 1 - 2 * Pht;
+                        y += blep(Pht, FreqInc);
+                        y*=0.5;
+
+
+                        t += FreqInc;
+                        t -= bitwiseOrZero(t);
+
+                        Mt += FreqIncSync;
+                        if (Mt>=1.0 && pinSyncMode==1)t=(FreqInc/FreqIncSync)*(Mt-1.0);
+                        Mt -= bitwiseOrZero(Mt);
+
+
+                    overA[i]=y;
+                    if(OverFactor==4)overA[i]=AiirD_2(y);
+                    if(OverFactor==8)overA[i]=AiirD_4(y);
+                    if(OverFactor==16)overA[i]=AiirD_8(y);
+                    }
+                overB[j]=BiirD_2(overA[1]);
+                }
+
+
+                double out = overB[1];
+                yp6 = out + fp6 * ( yp6 - out );// LP
+                yp6b = yp6 + fp6b * ( yp6b - yp6 );//HP
+                *audioOut = float(yp6-(yp6b*hp));
+
+                msync=*syncIn;
+
+
+			++pitch;
+			++pulseWidth;
+			++phaseMod;
+			++syncIn;
+			++syncPitch;
+			++audioOut;
+            ++cutoff;
+		}
+}
+void subProcessSaw(int sampleFrames)
+{
+		// get pointers to in/output buffers.
+		auto pitch = getBuffer(pinPitch);
+		auto pulseWidth = getBuffer(pinPulseWidth);
+		auto phaseMod = getBuffer(pinPhaseMod);
+		auto syncIn = getBuffer(pinSyncIn);
+		auto syncPitch = getBuffer(pinSyncPitch);
+		auto audioOut = getBuffer(pinAudioOut);
+		auto cutoff = getBuffer(pinCutOff);
+
+		for (int s = sampleFrames; s > 0; --s)
+		{
+
+                if (*pitch != prev_tuning && *pitch>=-1.0f )
+                {
+                prev_tuning = *pitch;
+                float tuning2=*pitch*10.0f;
+                if(tuning2>=VoltLimit)tuning2=VoltLimit;
+
+                double fvoltconv=10000.0f+(tuning2*1000.0f);
+                int voltconv=int(fvoltconv);
+                double fract_voltconv=fvoltconv-double(voltconv);
+                FreqInc =volt_tbl[voltconv]+(fract_voltconv*(volt_tbl[voltconv+1]-volt_tbl[voltconv]));
+                FreqInc/=OverFactor;
+                }
+
+                if (*syncPitch != prev_tuning2 && *syncPitch>=-1.0f && pinSyncMode==1)
+                {
+                prev_tuning2 = *syncPitch;
+                float tuning2=*syncPitch*10.0f;
+                if(tuning2>=VoltLimit)tuning2=VoltLimit;
+
+                double fvoltconv=10000.0f+(tuning2*1000.0f);
+                int voltconv=int(fvoltconv);
+                double fract_voltconv=fvoltconv-double(voltconv);
+                FreqIncSync =volt_tbl[voltconv]+(fract_voltconv*(volt_tbl[voltconv+1]-volt_tbl[voltconv]));
+                FreqIncSync/=OverFactor;
+                }
+
+                if(*cutoff !=mcut)
+                {
+                mcut = *cutoff;
+                float cut_in=*cutoff;
+                if(cut_in>1.05f )cut_in=1.05f;
+                if(cut_in<0.0f)cut_in=0.0f;
+
+                float float_fk0=cut_in*10000.0f;
+                int fk0=int(float_fk0);
+                float fract_fk0=float_fk0-float(fk0);
+                fp6 =p6_tbl[fk0]+(fract_fk0*(p6_tbl[fk0+1]-p6_tbl[fk0]));// LP one pole
+                }
+
+                double PM=-*phaseMod;
+                if(PM<-1.0)PM=-1.0;
+                if(PM>1.0)PM=1.0;
+
+                if(pinResetMode==1 || pinResetMode==2)
+                {
+                    if (msync<=0.0f && *syncIn>0.0f)Mt= t = 0;
+                }
+
+                for (int j=1; j<2+1; j++)
+                {
+
+                    for (int i=1; i<loopI+1; i++)
+                    {
+
+                        //if(pinSyncMode ==1 && Mt < FreqIncSync)t = Mt*(FreqInc/FreqIncSync);
 
 
 
                         double Pht=t+PM;
-                        Pht -= bitwiseOrZero(Pht);
+                        //Pht -= bitwiseOrZero(Pht);
+                        Pht = warp(Pht);
 
-                        double _t = Pht + 0.5;
-                        _t -= bitwiseOrZero(_t);
+                        //double _t = Pht + 0.5;
+                        //_t -= bitwiseOrZero(_t);
+                        //_t = warp(_t);
 
-                        //double y = 2 * _t - 1;
-                        //y -= blep(_t, FreqInc);
-                        //y*=-0.5;
-
-                        //double y = 2 * _t - 1;
-                        //y -= blep(_t, FreqInc);
-                        //y*=-0.5;
-
-                        double y = 1 - 2 * _t;
-                        y += blep(_t, FreqInc);
+                        double y = 1 - 2 * Pht;
+                        y += blep(Pht, FreqInc);
                         y*=-0.5;
 
 
                         t += FreqInc;
-                        Mt += FreqIncSync;
                         t -= bitwiseOrZero(t);
+
+                        Mt += FreqIncSync;
+                        if (Mt>=1.0 && pinSyncMode==1)t=(FreqInc/FreqIncSync)*(Mt-1.0);
                         Mt -= bitwiseOrZero(Mt);
 
 
@@ -822,14 +993,14 @@ void subProcessRamp(int sampleFrames)
                 overB[j]=BiirD_2(overA[1]);
                 }
 
-               //*audioOut=overB[1];
-                yp6 = float(overB[1]) + fp6 * ( yp6 - float(overB[1]) );
-                *audioOut = yp6;
+                double out = overB[1];
+                yp6 = out + fp6 * ( yp6 - out );// LP
+                yp6b = yp6 + fp6b * ( yp6b - yp6 );//HP
+                *audioOut = float(yp6-(yp6b*hp));
 
                 msync=*syncIn;
 
 
-			// Increment buffer pointers.
 			++pitch;
 			++pulseWidth;
 			++phaseMod;
@@ -889,12 +1060,16 @@ void subProcessTri(int sampleFrames)
                 float float_fk0=cut_in*10000.0f;
                 int fk0=int(float_fk0);
                 float fract_fk0=float_fk0-float(fk0);
-                fp6 =p6_tbl[fk0]+(fract_fk0*(p6_tbl[fk0+1]-p6_tbl[fk0]));
+                fp6 =p6_tbl[fk0]+(fract_fk0*(p6_tbl[fk0+1]-p6_tbl[fk0]));// LP one pole
                 }
 
-                float PM=(-*phaseMod+1.0f)*0.5f;
-                if(PM<0.0f)PM=0.0f;
-                if(PM>1.0f)PM=1.0f;
+                //double PM=(-*phaseMod+1.0)*0.5;
+                //if(PM<0.0)PM=0.0;
+                //if(PM>1.0)PM=1.0;
+
+                double PM=-*phaseMod;
+                if(PM<-1.0)PM=-1.0;
+                if(PM>1.0)PM=1.0;
 
                 if(pinResetMode==1 || pinResetMode==2)
                 {
@@ -907,16 +1082,18 @@ void subProcessTri(int sampleFrames)
                     for (int i=1; i<loopI+1; i++)
                     {
 
-                        if(pinSyncMode ==1 && Mt < FreqIncSync)t = Mt*(FreqInc/FreqIncSync);
+                        //if(pinSyncMode ==1 && Mt < FreqIncSync)t = Mt*(FreqInc/FreqIncSync);
 
                         double Pht=t+PM;
-                        Pht -= bitwiseOrZero(Pht);
+                        //Pht -= bitwiseOrZero(Pht);
+                        Pht = warp(Pht);
 
                         double t1 = Pht + 0.25;
                         t1 -= bitwiseOrZero(t1);
-
+                        //t1 = warp(t1);
                         double t2 = Pht + 0.75;
                         t2 -= bitwiseOrZero(t2);
+                        //t2= warp(t2);
 
                         double y = Pht * 4;
 
@@ -930,11 +1107,13 @@ void subProcessTri(int sampleFrames)
                         }
 
                         y += 4 * FreqInc * (blamp(t1, FreqInc) - blamp(t2, FreqInc));
-                        y*=-0.5;
+                        y*=0.5;
 
                         t += FreqInc;
-                        Mt += FreqIncSync;
                         t -= bitwiseOrZero(t);
+
+                        Mt += FreqIncSync;
+                        if (Mt>=1.0 && pinSyncMode==1)t=(FreqInc/FreqIncSync)*(Mt-1.0);
                         Mt -= bitwiseOrZero(Mt);
 
 
@@ -947,14 +1126,14 @@ void subProcessTri(int sampleFrames)
                 overB[j]=BiirD_2(overA[1]);
                 }
 
-               //*audioOut=overB[1];
-                yp6 = float(overB[1]) + fp6 * ( yp6 - float(overB[1]) );
-                *audioOut = yp6;
+                double out = overB[1];
+                yp6 = out + fp6 * ( yp6 - out );// LP
+                yp6b = yp6 + fp6b * ( yp6b - yp6 );//HP
+                *audioOut = float(yp6-(yp6b*hp));
 
                 msync=*syncIn;
 
 
-			// Increment buffer pointers.
 			++pitch;
 			++pulseWidth;
 			++phaseMod;
@@ -1014,16 +1193,16 @@ void subProcessPulse(int sampleFrames)
                 float float_fk0=cut_in*10000.0f;
                 int fk0=int(float_fk0);
                 float fract_fk0=float_fk0-float(fk0);
-                fp6 =p6_tbl[fk0]+(fract_fk0*(p6_tbl[fk0+1]-p6_tbl[fk0]));
+                fp6 =p6_tbl[fk0]+(fract_fk0*(p6_tbl[fk0+1]-p6_tbl[fk0]));// LP one pole
                 }
 
-                float PW=0.5f-(*pulseWidth*0.5f);
-                if(PW<0.002f)PW=0.002f;
-                if(PW>0.998f)PW=0.998f;
+                double PW=0.5-(*pulseWidth*0.5);
+                if(PW<0.03)PW=0.03;
+                if(PW>0.97)PW=0.97;
 
-                float PM=(-*phaseMod+1.0f)*0.5f;
-                if(PM<0.0f)PM=0.0f;
-                if(PM>1.0f)PM=1.0f;
+                double PM=-*phaseMod;
+                if(PM<-1.0)PM=-1.0;
+                if(PM>1.0)PM=1.0;
 
 
                 if(pinResetMode==1 || pinResetMode==2)
@@ -1037,25 +1216,28 @@ void subProcessPulse(int sampleFrames)
                     for (int i=1; i<loopI+1; i++)
                     {
 
-                        if(pinSyncMode ==1 && Mt < FreqIncSync)t = Mt*(FreqInc/FreqIncSync);
+                        //if(pinSyncMode ==1 && Mt < FreqIncSync)t = Mt*(FreqInc/FreqIncSync);
 
+                        //double Pht=t+(PM+0.5);
                         double Pht=t+PM;
-                        Pht -= bitwiseOrZero(Pht);
+                        //Pht -= bitwiseOrZero(Pht);
+                        Pht = warp(Pht);
 
                         double t2 = Pht + 1 - PW;
                         t2 -= bitwiseOrZero(t2);
 
                         double y = -2 * PW;
-                        if (Pht < PW) {
-                        y += 2;
-                        }
+                        if (Pht < PW)y+= 2;
+
 
                         y += blep(Pht, FreqInc) - blep(t2, FreqInc);
                         y*=-0.5;
 
                         t += FreqInc;
-                        Mt += FreqIncSync;
                         t -= bitwiseOrZero(t);
+
+                        Mt += FreqIncSync;
+                        if (Mt>=1.0 && pinSyncMode==1)t=(FreqInc/FreqIncSync)*(Mt-1.0);
                         Mt -= bitwiseOrZero(Mt);
 
                     overA[i]=y;
@@ -1066,9 +1248,12 @@ void subProcessPulse(int sampleFrames)
                 overB[j]=BiirD_2(overA[1]);
                 }
 
-               //*audioOut=overB[1];
-                yp6 = float(overB[1]) + fp6 * ( yp6 - float(overB[1]) );
-                *audioOut = yp6;
+                double out = overB[1];
+                yp6 = out + fp6 * ( yp6 - out );// LP
+                //yp6b = yp6 + fp6b * ( yp6b - yp6 );//HP
+                //*audioOut = yp6-(yp6b*hp);
+                *audioOut = -float(yp6-PW+0.5);
+
 
                 msync=*syncIn;
 
@@ -1083,7 +1268,6 @@ void subProcessPulse(int sampleFrames)
             ++cutoff;
 		}
 }
-
 void subProcessSineSyncExt(int sampleFrames)
 {
 		// get pointers to in/output buffers.
@@ -1124,132 +1308,13 @@ void subProcessSineSyncExt(int sampleFrames)
                 float float_fk0=cut_in*10000.0f;
                 int fk0=int(float_fk0);
                 float fract_fk0=float_fk0-float(fk0);
-                fp6 =p6_tbl[fk0]+(fract_fk0*(p6_tbl[fk0+1]-p6_tbl[fk0]));
+                fp6 =p6_tbl[fk0]+(fract_fk0*(p6_tbl[fk0+1]-p6_tbl[fk0]));// LP one pole
                 }
 
 
-                float PM=-(*phaseMod*0.5f);
-                if(PM<-0.5f)PM=-0.5f;
-                if(PM>0.5f)PM=0.5f;
-
-                //(*syncIn - delay_inJ)/2;
-                // It's to calculate the value between current slp (*in) and N-1 spl (delay_in) and this one is divised by sample factor.
-                //Just to avoid the Up filter works on same values because it's IIR filter
-                double SyncJ=(*syncIn - delay_inJ)/2;
-                for (int j=1; j<2+1; j++)
-                {
-
-                double upJ=(SyncJ*j)+delay_inJ;//increment the sample in value with each part of (spl-spl N-1)
-                UoverB[j]=BiirU_2(upJ);// set the spl in IIR filter buffer
-
-                    double SyncI=(UoverB[1] - delay_inI)/OverFactor/2;
-                    for (int i=1; i<loopI+1; i++)
-                    {
-
-                        double upI=(SyncI*i)+delay_inI;
-                        UoverA[i]=upI;
-                        if(OverFactor==4)UoverA[i]=AiirU_2(upI);
-                        if(OverFactor==8)UoverA[i]=AiirU_4(upI);
-                        if(OverFactor==16)UoverA[i]=AiirU_8(upI);
-
-                        if (msync<0.0f && UoverA[i]>=0.0)t = 0;
-                        /*//no signifiant SNR Alias gain when we calculate the sync pitch like internal sync
-                        if(msync<0.0f && UoverA[i]>=0.0)
-                        {
-                        Mfreq=((OverSpl/countF)*(1.0/OverSpl)); // sync in pitch
-                        t = Mt*(FreqInc/Mfreq);
-                        countF=0;
-                        }*/
-
-                        double Pht=t+PM;
-                        Pht -= bitwiseOrZero(Pht);
-
-                        double s=Pht*10000.0f;
-                        int ints=int(s);
-                        double fracts=s-double(ints);
-                        double y = (sine_tbl[ints]+(fracts*(sine_tbl[ints+1]-sine_tbl[ints])))*0.5;
-
-
-                        t += FreqInc;
-                        t -= bitwiseOrZero(t);
-
-                        //Mt += Mfreq;
-                        //Mt -= bitwiseOrZero(Mt);
-                        //countF++;
-
-
-
-                    msync=UoverA[i];
-                    overA[i]=y;
-                    if(OverFactor==4)overA[i]=AiirD_2(y);
-                    if(OverFactor==8)overA[i]=AiirD_4(y);
-                    if(OverFactor==16)overA[i]=AiirD_8(y);
-                    }
-                overB[j]=BiirD_2(overA[1]);
-                delay_inI=UoverB[1];//spl N-1
-                }
-
-               //*audioOut=overB[1];
-                yp6 = float(overB[1]) + fp6 * ( yp6 - float(overB[1]) );
-                *audioOut = yp6;
-                delay_inJ=*syncIn;//spl N-1
-
-
-			// Increment buffer pointers.
-			++pitch;
-			++pulseWidth;
-			++phaseMod;
-			++syncIn;
-			++syncPitch;
-			++audioOut;
-            ++cutoff;
-		}
-}
-void subProcessSawSyncExt(int sampleFrames)
-{
-		// get pointers to in/output buffers.
-		auto pitch = getBuffer(pinPitch);
-		auto pulseWidth = getBuffer(pinPulseWidth);
-		auto phaseMod = getBuffer(pinPhaseMod);
-		auto syncIn = getBuffer(pinSyncIn);
-		auto syncPitch = getBuffer(pinSyncPitch);
-		auto audioOut = getBuffer(pinAudioOut);
-		auto cutoff = getBuffer(pinCutOff);
-
-		for (int s = sampleFrames; s > 0; --s)
-		{
-
-
-                if (*pitch != prev_tuning && *pitch>=-1.0f )
-                {
-                prev_tuning = *pitch;
-                float tuning2=*pitch*10.0f;
-                if(tuning2>=VoltLimit)tuning2=VoltLimit;
-
-                double fvoltconv=10000.0f+(tuning2*1000.0f);
-                int voltconv=int(fvoltconv);
-                double fract_voltconv=fvoltconv-double(voltconv);
-                FreqInc =volt_tbl[voltconv]+(fract_voltconv*(volt_tbl[voltconv+1]-volt_tbl[voltconv]));
-                FreqInc/=OverFactor;
-                }
-
-                if(*cutoff !=mcut)
-                {
-                mcut = *cutoff;
-                float cut_in=*cutoff;
-                if(cut_in>1.05f )cut_in=1.05f;
-                if(cut_in<0.0f)cut_in=0.0f;
-
-                float float_fk0=cut_in*10000.0f;
-                int fk0=int(float_fk0);
-                float fract_fk0=float_fk0-float(fk0);
-                fp6 =p6_tbl[fk0]+(fract_fk0*(p6_tbl[fk0+1]-p6_tbl[fk0]));
-                }
-
-
-                float PM=-(*phaseMod*0.5f);
-                if(PM<-0.5f)PM=-0.5f;
-                if(PM>0.5f)PM=0.5f;
+                double PM=-*phaseMod;
+                if(PM<-1.0)PM=-1.0;
+                if(PM>1.0)PM=1.0;
 
                 //(*syncIn - delay_inJ)/2;
                 // It's to calculate the value between current slp (*in) and N-1 spl (delay_in) and this one is divised by sample factor.
@@ -1272,55 +1337,48 @@ void subProcessSawSyncExt(int sampleFrames)
                         if(OverFactor==16)UoverA[i]=AiirU_8(upI);
 
 
-                        if (msync<0.0f && UoverA[i]>=0.0)t = 0;
-                        /*//no signifiant SNR Alias gain when we calculate the sync pitch like internal sync
-                        if(msync<0.0f && UoverA[i]>=0.0)
+                        double syncPrevious = msync;
+                        double syncCurrent = UoverA[i];
+                        if (syncPrevious < 0.0 && syncCurrent >= 0.0)
                         {
-                        Mfreq=((OverSpl/countF)*(1.0/OverSpl)); // sync in pitch
-                        t = Mt*(FreqInc/Mfreq);
-                        countF=0;
-                        }*/
+                            double difference = (syncCurrent - syncPrevious);
+                            double crossing = std::fmax(0.0,std::fmin(1.0,-syncPrevious / difference));
+                            t = FreqInc * (1.0 - crossing);
+                            t -= bitwiseOrZero(t);
+                        }
+                        msync = syncCurrent;
 
                         double Pht=t+PM;
-                        Pht -= bitwiseOrZero(Pht);
+                        //Pht -= bitwiseOrZero(Pht);
+                        Pht = warp(Pht);
 
-                        double _t = Pht + 0.5;
-                        _t -= bitwiseOrZero(_t);
-
-                        //double y = 2 * _t - 1;
-                        //y -= blep(_t, FreqInc);
-                        //y*=-0.5;
-
-                        double y = 1 - 2 * _t;
-                        y += blep(_t, FreqInc);
-                        y*=0.5;
-
+                        //double s=Pht*10000.0f;
+                        //int ints=int(s);
+                        //double fracts=s-double(ints);
+                        //double y = (sine_tbl[ints]+(fracts*(sine_tbl[ints+1]-sine_tbl[ints])))*0.5;
+                        double y = sin(TWO_PI *Pht)*0.5;
 
                         t += FreqInc;
                         t -= bitwiseOrZero(t);
 
+                        overA[i]=y;
 
-                        //Mt += Mfreq;
-                        //Mt -= bitwiseOrZero(Mt);
-                        //countF++;
-
-                    msync=UoverA[i];
-                    overA[i]=y;
-                    if(OverFactor==4)overA[i]=AiirD_2(y);
-                    if(OverFactor==8)overA[i]=AiirD_4(y);
-                    if(OverFactor==16)overA[i]=AiirD_8(y);
+                        if(OverFactor==4)overA[i]=AiirD_2(y);
+                        if(OverFactor==8)overA[i]=AiirD_4(y);
+                        if(OverFactor==16)overA[i]=AiirD_8(y);
                     }
                 overB[j]=BiirD_2(overA[1]);
                 delay_inI=UoverB[1];//spl N-1
                 }
 
-               //*audioOut=overB[1];
-                yp6 = float(overB[1]) + fp6 * ( yp6 - float(overB[1]) );
-                *audioOut = yp6;
+                double out = overB[1];
+                yp6 = out + fp6 * ( yp6 - out );// LP
+                yp6b = yp6 + fp6b * ( yp6b - yp6 );//HP
+                *audioOut = float(yp6-(yp6b*hp));
+
                 delay_inJ=*syncIn;//spl N-1
 
 
-			// Increment buffer pointers.
 			++pitch;
 			++pulseWidth;
 			++phaseMod;
@@ -1344,6 +1402,7 @@ void subProcessRampSyncExt(int sampleFrames)
 		for (int s = sampleFrames; s > 0; --s)
 		{
 
+
                 if (*pitch != prev_tuning && *pitch>=-1.0f )
                 {
                 prev_tuning = *pitch;
@@ -1367,12 +1426,129 @@ void subProcessRampSyncExt(int sampleFrames)
                 float float_fk0=cut_in*10000.0f;
                 int fk0=int(float_fk0);
                 float fract_fk0=float_fk0-float(fk0);
-                fp6 =p6_tbl[fk0]+(fract_fk0*(p6_tbl[fk0+1]-p6_tbl[fk0]));
+                fp6 =p6_tbl[fk0]+(fract_fk0*(p6_tbl[fk0+1]-p6_tbl[fk0]));// LP one pole
                 }
 
-                float PM=-(*phaseMod*0.5f);
-                if(PM<-0.5f)PM=-0.5f;
-                if(PM>0.5f)PM=0.5f;
+
+                double PM=-*phaseMod;
+                if(PM<-1.0)PM=-1.0;
+                if(PM>1.0)PM=1.0;
+
+                //(*syncIn - delay_inJ)/2;
+                // It's to calculate the value between current slp (*in) and N-1 spl (delay_in) and this one is divised by sample factor.
+                //Just to avoid the Up filter works on same values because it's IIR filter
+                double SyncJ=(*syncIn - delay_inJ)/2;
+                for (int j=1; j<2+1; j++)
+                {
+
+                double upJ=(SyncJ*j)+delay_inJ;//increment the sample in value with each part of (spl-spl N-1)
+                UoverB[j]=BiirU_2(upJ);// set the spl in IIR filter buffer
+
+                    double SyncI=(UoverB[1] - delay_inI)/OverFactor/2;
+                    for (int i=1; i<loopI+1; i++)
+                    {
+
+                        double upI=(SyncI*i)+delay_inI;
+                        UoverA[i]=upI;
+                        if(OverFactor==4)UoverA[i]=AiirU_2(upI);
+                        if(OverFactor==8)UoverA[i]=AiirU_4(upI);
+                        if(OverFactor==16)UoverA[i]=AiirU_8(upI);
+
+                        double syncPrevious = msync;
+                        double syncCurrent = UoverA[i];
+                        if (syncPrevious < 0.0 && syncCurrent >= 0.0)
+                        {
+                            double difference = (syncCurrent - syncPrevious);
+                            double crossing = std::fmax(0.0,std::fmin(1.0,-syncPrevious / difference));
+                            t = FreqInc * (1.0 - crossing);
+                            t -= bitwiseOrZero(t);
+                        }
+                        msync = syncCurrent;
+
+                         double Pht=t+PM;
+                        //Pht -= bitwiseOrZero(Pht);
+                        Pht = warp(Pht);
+
+                        //double _t = Pht + 0.5;
+                        //_t -= bitwiseOrZero(_t);
+
+                        double y = 1 - 2 * Pht;
+                        y += blep(Pht, FreqInc);
+                        y*=0.5;
+
+                        t += FreqInc;
+                        t -= bitwiseOrZero(t);
+
+                        overA[i]=y;
+
+                        if(OverFactor==4)overA[i]=AiirD_2(y);
+                        if(OverFactor==8)overA[i]=AiirD_4(y);
+                        if(OverFactor==16)overA[i]=AiirD_8(y);
+                    }
+                overB[j]=BiirD_2(overA[1]);
+                delay_inI=UoverB[1];//spl N-1
+                }
+
+                double out = overB[1];
+                yp6 = out + fp6 * ( yp6 - out );// LP
+                yp6b = yp6 + fp6b * ( yp6b - yp6 );//HP
+                *audioOut = float(yp6-(yp6b*hp));
+
+                delay_inJ=*syncIn;//spl N-1
+
+
+			++pitch;
+			++pulseWidth;
+			++phaseMod;
+			++syncIn;
+			++syncPitch;
+			++audioOut;
+            ++cutoff;
+		}
+}
+void subProcessSawSyncExt(int sampleFrames)
+{
+		// get pointers to in/output buffers.
+		auto pitch = getBuffer(pinPitch);
+		auto pulseWidth = getBuffer(pinPulseWidth);
+		auto phaseMod = getBuffer(pinPhaseMod);
+		auto syncIn = getBuffer(pinSyncIn);
+		auto syncPitch = getBuffer(pinSyncPitch);
+		auto audioOut = getBuffer(pinAudioOut);
+		auto cutoff = getBuffer(pinCutOff);
+
+		for (int s = sampleFrames; s > 0; --s)
+		{
+
+                if (*pitch != prev_tuning && *pitch>=-1.0f )
+                {
+                prev_tuning = *pitch;
+                float tuning2=*pitch*10.0f;
+                if(tuning2>=VoltLimit)tuning2=VoltLimit;
+
+                double fvoltconv=10000.0f+(tuning2*1000.0f);
+                int voltconv=int(fvoltconv);
+                double fract_voltconv=fvoltconv-double(voltconv);
+                FreqInc =volt_tbl[voltconv]+(fract_voltconv*(volt_tbl[voltconv+1]-volt_tbl[voltconv]));
+                FreqInc/=OverFactor;
+                }
+
+                if(*cutoff !=mcut)
+                {
+                mcut = *cutoff;
+                float cut_in=*cutoff;
+                if(cut_in>1.05f )cut_in=1.05f;
+                if(cut_in<0.0f)cut_in=0.0f;
+
+                float float_fk0=cut_in*10000.0f;
+                int fk0=int(float_fk0);
+                float fract_fk0=float_fk0-float(fk0);
+                fp6 =p6_tbl[fk0]+(fract_fk0*(p6_tbl[fk0+1]-p6_tbl[fk0]));// LP one pole
+                }
+
+                double PM=-*phaseMod;
+                if(PM<-1.0)PM=-1.0;
+                if(PM>1.0)PM=1.0;
 
                 //(*syncIn - delay_inJ)/2;
                 // It's to calculate the value between current slp (*in) and N-1 spl (delay_in) and this one is divised by sample factor.
@@ -1395,56 +1571,48 @@ void subProcessRampSyncExt(int sampleFrames)
                         if(OverFactor==16)UoverA[i]=AiirU_8(upI);
 
 
-                        if (msync<0.0f && UoverA[i]>=0.0)t = 0;
-                        /*//no signifiant SNR Alias gain when we calculate the sync pitch like internal sync
-                        if(msync<0.0f && UoverA[i]>=0.0)
+                        double syncPrevious = msync;
+                        double syncCurrent = UoverA[i];
+                        if (syncPrevious < 0.0 && syncCurrent >= 0.0)
                         {
-                        Mfreq=((OverSpl/countF)*(1.0/OverSpl)); // sync in pitch
-                        t = Mt*(FreqInc/Mfreq);
-                        countF=0;
-                        }*/
+                            double difference = (syncCurrent - syncPrevious);
+                            double crossing = std::fmax(0.0,std::fmin(1.0,-syncPrevious / difference));
+                            t = FreqInc * (1.0 - crossing);
+                            t -= bitwiseOrZero(t);
+                        }
+                        msync = syncCurrent;
 
                         double Pht=t+PM;
-                        Pht -= bitwiseOrZero(Pht);
+                        //Pht -= bitwiseOrZero(Pht);
+                        Pht = warp(Pht);
 
-                        double _t = Pht + 0.5;
-                        _t -= bitwiseOrZero(_t);
+                        //double _t = Pht + 0.5;
+                        //_t -= bitwiseOrZero(_t);
 
-                        //double y = 2 * _t - 1;
-                        //y -= blep(_t, FreqInc);
-                        //y*=0.5;
-
-                        double y = 1 - 2 * _t;
-                        y += blep(_t, FreqInc);
+                        double y = 1 - 2 * Pht;
+                        y += blep(Pht, FreqInc);
                         y*=-0.5;
-
-
 
                         t += FreqInc;
                         t -= bitwiseOrZero(t);
 
-                        //Mt += Mfreq;
-                        //Mt -= bitwiseOrZero(Mt);
-                        //countF++;
+                        overA[i]=y;
 
-
-
-                    msync=UoverA[i];
-                    overA[i]=y;
-                    if(OverFactor==4)overA[i]=AiirD_2(y);
-                    if(OverFactor==8)overA[i]=AiirD_4(y);
-                    if(OverFactor==16)overA[i]=AiirD_8(y);
+                        if(OverFactor==4)overA[i]=AiirD_2(y);
+                        if(OverFactor==8)overA[i]=AiirD_4(y);
+                        if(OverFactor==16)overA[i]=AiirD_8(y);
                     }
                 overB[j]=BiirD_2(overA[1]);
                 delay_inI=UoverB[1];//spl N-1
                 }
 
-               //*audioOut=overB[1];
-                yp6 = float(overB[1]) + fp6 * ( yp6 - float(overB[1]) );
-                *audioOut = yp6;
+                double out = overB[1];
+                yp6 = out + fp6 * ( yp6 - out );// LP
+                yp6b = yp6 + fp6b * ( yp6b - yp6 );//HP
+                *audioOut = float(yp6-(yp6b*hp));
+
                 delay_inJ=*syncIn;//spl N-1
 
-			// Increment buffer pointers.
 			++pitch;
 			++pulseWidth;
 			++phaseMod;
@@ -1491,12 +1659,12 @@ void subProcessTriSyncExt(int sampleFrames)
                 float float_fk0=cut_in*10000.0f;
                 int fk0=int(float_fk0);
                 float fract_fk0=float_fk0-float(fk0);
-                fp6 =p6_tbl[fk0]+(fract_fk0*(p6_tbl[fk0+1]-p6_tbl[fk0]));
+                fp6 =p6_tbl[fk0]+(fract_fk0*(p6_tbl[fk0+1]-p6_tbl[fk0]));// LP one pole
                 }
 
-                float PM=(-*phaseMod+1.0f)*0.5f;
-                if(PM<0.0f)PM=0.0f;
-                if(PM>1.0f)PM=1.0f;
+                double PM=-*phaseMod;
+                if(PM<-1.0)PM=-1.0;
+                if(PM>1.0)PM=1.0;
 
                 //(*syncIn - delay_inJ)/2;
                 // It's to calculate the value between current slp (*in) and N-1 spl (delay_in) and this one is divised by sample factor.
@@ -1519,18 +1687,21 @@ void subProcessTriSyncExt(int sampleFrames)
                         if(OverFactor==16)UoverA[i]=AiirU_8(upI);
 
 
-                        if (msync<0.0f && UoverA[i]>=0.0)t = 0;
-                        /*//no signifiant SNR Alias gain when we calculate the sync pitch like internal sync
-                        if(msync<0.0f && UoverA[i]>=0.0)
+                        double syncPrevious = msync;
+                        double syncCurrent = UoverA[i];
+                        if (syncPrevious < 0.0 && syncCurrent >= 0.0)
                         {
-                        Mfreq=((OverSpl/countF)*(1.0/OverSpl)); // sync in pitch
-                        t = Mt*(FreqInc/Mfreq);
-                        countF=0;
-                        }*/
+                            double difference = (syncCurrent - syncPrevious);
+                            double crossing = std::fmax(0.0,std::fmin(1.0,-syncPrevious / difference));
+                            t = FreqInc * (1.0 - crossing);
+                            t -= bitwiseOrZero(t);
+                        }
+                        msync = syncCurrent;
 
 
                         double Pht=t+PM;
-                        Pht -= bitwiseOrZero(Pht);
+                        //Pht -= bitwiseOrZero(Pht);
+                        Pht = warp(Pht);
 
                         double t1 = Pht + 0.25;
                         t1 -= bitwiseOrZero(t1);
@@ -1550,34 +1721,29 @@ void subProcessTriSyncExt(int sampleFrames)
                         }
 
                         y += 4 * FreqInc * (blamp(t1, FreqInc) - blamp(t2, FreqInc));
-                        y*=-0.5;
+                        y*=0.5;
 
                         t += FreqInc;
                         t -= bitwiseOrZero(t);
 
-                        //Mt += Mfreq;
-                        //Mt -= bitwiseOrZero(Mt);
-                        //countF++;
+                        overA[i]=y;
 
-
-
-                    msync=UoverA[i];
-                    overA[i]=y;
-                    if(OverFactor==4)overA[i]=AiirD_2(y);
-                    if(OverFactor==8)overA[i]=AiirD_4(y);
-                    if(OverFactor==16)overA[i]=AiirD_8(y);
+                        if(OverFactor==4)overA[i]=AiirD_2(y);
+                        if(OverFactor==8)overA[i]=AiirD_4(y);
+                        if(OverFactor==16)overA[i]=AiirD_8(y);
                     }
                 overB[j]=BiirD_2(overA[1]);
                 delay_inI=UoverB[1];//spl N-1
                 }
 
-               //*audioOut=overB[1];
-                yp6 = float(overB[1]) + fp6 * ( yp6 - float(overB[1]) );
-                *audioOut = yp6;
+                double out = overB[1];
+                yp6 = out + fp6 * ( yp6 - out );// LP
+                yp6b = yp6 + fp6b * ( yp6b - yp6 );//HP
+                *audioOut = float(yp6-(yp6b*hp));
+
                 delay_inJ=*syncIn;//spl N-1
 
 
-			// Increment buffer pointers.
 			++pitch;
 			++pulseWidth;
 			++phaseMod;
@@ -1625,16 +1791,16 @@ void subProcessPulseSyncExt(int sampleFrames)
                 float float_fk0=cut_in*10000.0f;
                 int fk0=int(float_fk0);
                 float fract_fk0=float_fk0-float(fk0);
-                fp6 =p6_tbl[fk0]+(fract_fk0*(p6_tbl[fk0+1]-p6_tbl[fk0]));
+                fp6 =p6_tbl[fk0]+(fract_fk0*(p6_tbl[fk0+1]-p6_tbl[fk0]));// LP one pole
                 }
 
-                float PW=0.5f-(*pulseWidth*0.5f);
-                if(PW<0.002f)PW=0.002f;
-                if(PW>0.998f)PW=0.998f;
+                double PW=0.5-(*pulseWidth*0.5);
+                if(PW<0.03)PW=0.03;
+                if(PW>0.97)PW=0.97;
 
-                float PM=(-*phaseMod+1.0f)*0.5f;
-                if(PM<0.0f)PM=0.0f;
-                if(PM>1.0f)PM=1.0f;
+                double PM=-*phaseMod;
+                if(PM<-1.0)PM=-1.0;
+                if(PM>1.0)PM=1.0;
 
 
                 //(*syncIn - delay_inJ)/2;
@@ -1657,27 +1823,28 @@ void subProcessPulseSyncExt(int sampleFrames)
                         if(OverFactor==8)UoverA[i]=AiirU_4(upI);
                         if(OverFactor==16)UoverA[i]=AiirU_8(upI);
 
-
-                        if (msync<0.0f && UoverA[i]>=0.0)t = 0;
-                        /*//no signifiant SNR Alias gain when we calculate the sync pitch like internal sync
-                        if(msync<0.0f && UoverA[i]>=0.0)
+                        double syncPrevious = msync;
+                        double syncCurrent = UoverA[i];
+                        if (syncPrevious < 0.0 && syncCurrent >= 0.0)
                         {
-                        Mfreq=((OverSpl/countF)*(1.0/OverSpl)); // sync in pitch
-                        t = Mt*(FreqInc/Mfreq);
-                        countF=0;
-                        }*/
+                            double difference = (syncCurrent - syncPrevious);
+                            double crossing = std::fmax(0.0,std::fmin(1.0,-syncPrevious / difference));
+                            t = FreqInc * (1.0 - crossing);
+                            t -= bitwiseOrZero(t);
+                        }
+                        msync = syncCurrent;
 
 
                         double Pht=t+PM;
-                        Pht -= bitwiseOrZero(Pht);
+                         //Pht -= bitwiseOrZero(Pht);
+                        Pht = warp(Pht);
 
                         double t2 = Pht + 1 - PW;
                         t2 -= bitwiseOrZero(t2);
 
                         double y = -2 * PW;
-                        if (Pht < PW) {
-                        y += 2;
-                        }
+                        if (Pht < PW)y+= 2;
+
 
                         y += blep(Pht, FreqInc) - blep(t2, FreqInc);
                         y*=-0.5;
@@ -1685,23 +1852,21 @@ void subProcessPulseSyncExt(int sampleFrames)
                         t += FreqInc;
                         t -= bitwiseOrZero(t);
 
-                        //Mt += Mfreq;
-                        //Mt -= bitwiseOrZero(Mt);
-                        //countF++;
-
-                    msync=UoverA[i];
-                    overA[i]=y;
-                    if(OverFactor==4)overA[i]=AiirD_2(y);
-                    if(OverFactor==8)overA[i]=AiirD_4(y);
-                    if(OverFactor==16)overA[i]=AiirD_8(y);
+                        overA[i]=y;
+                        if(OverFactor==4)overA[i]=AiirD_2(y);
+                        if(OverFactor==8)overA[i]=AiirD_4(y);
+                        if(OverFactor==16)overA[i]=AiirD_8(y);
                     }
                 overB[j]=BiirD_2(overA[1]);
                 delay_inI=UoverB[1];//spl N-1
                 }
 
-               //*audioOut=overB[1];
-                yp6 = float(overB[1]) + fp6 * ( yp6 - float(overB[1]) );
-                *audioOut = yp6;
+                double out = overB[1];
+                yp6 = out + fp6 * ( yp6 - out );// LP
+                //yp6b = yp6 + fp6b * ( yp6b - yp6 );//HP
+                //*audioOut = yp6-(yp6b*hp);
+                *audioOut = -float(yp6-PW+0.5);
+
                 delay_inJ=*syncIn;//spl N-1
 
 
@@ -1715,7 +1880,6 @@ void subProcessPulseSyncExt(int sampleFrames)
             ++cutoff;
 		}
 }
-
 void subProcessWhiteNoise( int sampleFrames )
 {
     auto audioOut = getBuffer(pinAudioOut);
@@ -1734,7 +1898,6 @@ void subProcessWhiteNoise( int sampleFrames )
 
 	random = idum; // store new random number
 }
-
 void subProcessPinkNoise( int sampleFrames )
 {
     auto audioOut = getBuffer(pinAudioOut);
@@ -1763,7 +1926,6 @@ void subProcessPinkNoise( int sampleFrames )
 
 	random = idum; // store new random number
 }
-//**********************************************************************************/
 double AiirD_8(double NewSample)
 {
     int n;
@@ -1819,7 +1981,6 @@ double AiirD_2(double NewSample)
     return AyD2[0];
     //return AyD2[0];
 }
-
 double BiirD_8(double NewSample)
 {
     int n;
@@ -1875,9 +2036,6 @@ double BiirD_2(double NewSample)
     return ByD2[0];
     //return AyD2[0];
 }
-
-//**********************************************************//
-
 double AiirU_8(double NewSample)
 {
     int n;
@@ -1933,7 +2091,6 @@ double AiirU_2(double NewSample)
     return AyU2[0];
     //return AyU2[0];
 }
-
 double BiirU_8(double NewSample)
 {
     int n;
@@ -1989,9 +2146,6 @@ double BiirU_2(double NewSample)
     return ByU2[0];
     //return AyU2[0];
 }
-
-//**********************************************************//
-
 void subProcessSleep(int sampleFrames)
 {
 
@@ -2035,9 +2189,10 @@ void subProcessSleep(int sampleFrames)
 
 
 }
-
 virtual void onSetPins() override
 {
+
+     hp=pinHP;
 
     if( pinOverFactor != m_OverFactor)
     {
@@ -2047,9 +2202,9 @@ virtual void onSetPins() override
     mcut=-100.f;
     prev_tuning=-100.f;
     prev_tuning2=-100.f;
-    t = 0;
-    Mt= 0;
-
+    Mt = 0.0;
+    t = 0.0;
+    msync=0.0;
 
         if(sampleRate>=176400) // limit oversampling to 16 *96 k 1.536 ghz
         {
@@ -2067,7 +2222,6 @@ virtual void onSetPins() override
         }
 
         loopI=OverFactor/2;
-        //OverSpl=sampleRate*OverFactor;//for testing sync pitch
 
     }
 
@@ -2098,8 +2252,9 @@ virtual void onSetPins() override
     mcut=-100.f;
     prev_tuning=-100.f;
     prev_tuning2=-100.f;
-	t = 0;
-    Mt= 0;
+    Mt = 0.0;
+    t = 0.0;
+    msync=0.0;
     }
 
 
@@ -2111,8 +2266,13 @@ virtual void onSetPins() override
         mcut=-100.f;
         prev_tuning=-100.f;
         prev_tuning2=-100.f;
-        t = 0;
-        Mt= 0;
+        Mt = 0.0;
+        t = 0.0;
+        msync=0.0;
+        //for testing sync pitch
+        //countF=0;
+        //Mfreq=0;
+
         zeroSamplesCounter = 0; // OscillatorHD sleep counter
         SET_PROCESS2(&PolyBlepOsc::subProcessSleep);
         pinAudioOut.setStreaming(false);
@@ -2133,30 +2293,36 @@ virtual void onSetPins() override
                     mcut=-100.f;
                     prev_tuning=-100.f;
                     prev_tuning2=-100.f;
-                    t = 0;
-                    Mt= 0;
+                    Mt = 0.0;
+                    t = 0.0;
+                    msync=0.0;
+
 
                     switch (pinWaveform)
                     {
                     case 0:
                         //setWaveform(SINE);
+                        if(pinSyncMode==0)setSubProcess(&PolyBlepOsc::subProcessSineNoSync);
+                        else
+                        {
                         if(pinSyncMode !=2)setSubProcess(&PolyBlepOsc::subProcessSine);
                         else
                         setSubProcess(&PolyBlepOsc::subProcessSineSyncExt);
+                        }
                         break;
 
                     case 1:
-                        //setWaveform(RAMP);
-                        if(pinSyncMode !=2)setSubProcess(&PolyBlepOsc::subProcessRamp);
-                        else
-                        setSubProcess(&PolyBlepOsc::subProcessRampSyncExt);
-                        break;
-
-                    case 2:
                         //setWaveform(SAWTOOTH);
                         if(pinSyncMode !=2)setSubProcess(&PolyBlepOsc::subProcessSaw);
                         else
                         setSubProcess(&PolyBlepOsc::subProcessSawSyncExt);
+                        break;
+
+                    case 2:
+                        //setWaveform(RAMP);
+                        if(pinSyncMode !=2)setSubProcess(&PolyBlepOsc::subProcessRamp);
+                        else
+                        setSubProcess(&PolyBlepOsc::subProcessRampSyncExt);
                         break;
 
                     case 3:
@@ -2172,10 +2338,12 @@ virtual void onSetPins() override
                         else
                         setSubProcess(&PolyBlepOsc::subProcessPulseSyncExt);
                         break;
+
                     case 5:
                         //setWaveform(White Noise);
                         setSubProcess(&PolyBlepOsc::subProcessWhiteNoise);
                         break;
+
                     case 6:
                         //setWaveform(Pink Noise);
                         setSubProcess(&PolyBlepOsc::subProcessPinkNoise);

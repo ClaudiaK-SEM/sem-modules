@@ -18,6 +18,8 @@
     </Audio>
   </Plugin>-->
 
+<!--CK PolyBlep Oscillator------------------------------------------------------------------>
+
    <Plugin id="CK PolyBlep Oscillator" name="CK PolyBlep Osc" category="CK Tools" graphicsApi="none">
     <Audio>
       <Pin name="Pitch" datatype="float" rate="audio" default="0.5" />
@@ -33,7 +35,8 @@
       <Pin name="Audio Out" datatype="float" rate="audio" direction="out" />
       <Pin name="VoiceActive" datatype="float" private="true" isPolyphonic="true" hostConnect="Voice/Active" />
       <Pin name="Volt Limit" datatype="enum" default="1" metadata="10,10.33,10.5" />
-      <Pin name="CutOff" datatype="float" rate="audio" default="1.05" />
+      <Pin name="CutOff" datatype="float" rate="audio" default="0.9" />
+      <Pin name="Sync DC off (HPF)" datatype="enum" default="0" metadata="Off=0,On=1" />
     </Audio>
   </Plugin>
 
