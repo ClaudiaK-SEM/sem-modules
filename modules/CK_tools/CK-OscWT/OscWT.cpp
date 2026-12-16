@@ -1,3 +1,10 @@
+// for Linux
+#include <cstdio>
+#include <codecvt>
+#include <locale>
+#include <string>
+
+
 #include "../se_sdk3/mp_sdk_audio.h"
 #define _USE_MATH_DEFINES
 #include <math.h>
@@ -71,8 +78,18 @@ X64 CK KX77FREE Tools.sem
 - Added no oversampled processes when sync is not used
 - Added a possibility to custom the PWM (Pulse) by changing the waveform originally based on SAW, possibility also to mix 2 waveforms (W2 with W3)
 */
-
 using namespace gmpi;
+
+FILE* openBinaryUnicode(const std::wstring& path)
+{
+#ifdef _WIN32
+    return _wfsopen(path.c_str(), L"rb",_SH_DENYNO);
+#else
+    std::wstring_convert<std::codecvt_utf8<wchar_t>> toUtf8;
+    const std::string utf8Path = toUtf8.to_bytes(path);
+    return std::fopen(utf8Path.c_str(), "rb");
+#endif
+}
 
 const double size_end=2048;
 const int table_size_RD=2048;
@@ -675,8 +692,12 @@ test=0.000001;
                         err = _wfopen_s(&extradataW,pathR.c_str(),L"rb");
 
                         //if(err==0)*/
-                        FILE* extradataW = _wfsopen(pathR.c_str(),L"rb",_SH_DENYNO);
+
+
+                        //FILE* extradataW = _wfsopen(pathR.c_str(),L"rb",_SH_DENYNO);
                         //FILE* extradataW = _wfopen(pathR.c_str(),L"rb");
+
+                        FILE* extradataW = openBinaryUnicode(pathR);
                         if(extradataW)
                         {
                         int s=(table_size_RD*ntbl_RD)+256+4096+8;
@@ -684,6 +705,9 @@ test=0.000001;
                         fclose(extradataW);
                         if(DataSize==s)test=1.0;
                         }
+
+
+
 
          }
 
@@ -737,8 +761,9 @@ test2=0.000001;
                         err = _wfopen_s(&extradataW2,pathR.c_str(),L"rb");
 
                         //if(err==0)*/
-                        FILE* extradataW2 = _wfsopen(pathR.c_str(),L"rb",_SH_DENYNO);
+                        //FILE* extradataW2 = _wfsopen(pathR.c_str(),L"rb",_SH_DENYNO);
                         //FILE* extradataW = _wfopen(pathR.c_str(),L"rb");
+                        FILE* extradataW2 = openBinaryUnicode(pathR);
                         if(extradataW2)
                         {
                         int s=(table_size_RD*ntbl_RD)+256+4096+8;
@@ -799,8 +824,9 @@ test3=0.000001;
                         err = _wfopen_s(&extradataW3,pathR.c_str(),L"rb");
 
                         //if(err==0)*/
-                        FILE* extradataW3 = _wfsopen(pathR.c_str(),L"rb",_SH_DENYNO);
+                        //FILE* extradataW3 = _wfsopen(pathR.c_str(),L"rb",_SH_DENYNO);
                         //FILE* extradataW3 = _wfopen(pathR.c_str(),L"rb");
+                        FILE* extradataW3 = openBinaryUnicode(pathR);
                         if(extradataW3)
                         {
                         int s=(table_size_RD*ntbl_RD)+256+4096+8;
