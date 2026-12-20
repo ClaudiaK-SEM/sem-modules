@@ -349,6 +349,7 @@ class OscWT : public MpBase2
     double PwDc;
     double SLp;
     double yS;
+    double yS2;
 
     double delay_inI;
     double delay_inJ;
@@ -617,7 +618,8 @@ public:
         delay_inJ=0;
         yp6=0.0;
         yp6b=0.0;
-        yS=0.0f;
+        yS=0.0;
+        yS2=0.0;
 
         int n;
         //shift the old samples
@@ -2306,8 +2308,10 @@ void subProcessSineSyncExt(int sampleFrames)
                 //(*syncIn - delay_inJ)/2;
                 // It's to calculate the value between current slp (*in) and N-1 spl (delay_in) and this one is divised by sample factor.
                 //Just to avoid the Up filter works on same values because it's IIR filter
-                yS = *syncIn + SLp * ( yS - *syncIn );// fixed 440hz Low pass to avoid peaks on synchro signal, better results!
-                double SyncJ=(yS - delay_inJ)/2;
+                yS = *syncIn + SLp * ( yS - *syncIn );// fixed 440hz (SLp) -6 dB Low pass to avoid peaks on synchro signal, better results!
+                yS2 = yS + SLp * ( yS2 - yS );// -12 dB...
+                double SyncJ=(yS2 - delay_inJ)/2;
+
                 for (int j=1; j<2+1; j++)
                 {
 
@@ -2379,7 +2383,7 @@ void subProcessSineSyncExt(int sampleFrames)
                 yp6b = yp6 + fp6b * ( yp6b - yp6 );//HP
                 *audioOut = float(test*(yp6-(yp6b*hp)));
 
-                delay_inJ=yS;//spl N-1
+                delay_inJ=yS2;//spl N-1
 
 			++pitch;
 			++pulseWidth;
@@ -2438,8 +2442,10 @@ void subProcessRampSyncExt(int sampleFrames)
                 //(*syncIn - delay_inJ)/2;
                 // It's to calculate the value between current slp (*in) and N-1 spl (delay_in) and this one is divised by sample factor.
                 //Just to avoid the Up filter works on same values because it's IIR filter
-                yS = *syncIn + SLp * ( yS - *syncIn );// fixed 440hz Low pass to avoid peaks on synchro signal, better results!
-                double SyncJ=(yS - delay_inJ)/2;
+                yS = *syncIn + SLp * ( yS - *syncIn );// fixed 440hz (SLp) -6 dB Low pass to avoid peaks on synchro signal, better results!
+                yS2 = yS + SLp * ( yS2 - yS );// -12 dB...
+                double SyncJ=(yS2 - delay_inJ)/2;
+
                 for (int j=1; j<2+1; j++)
                 {
 
@@ -2508,7 +2514,7 @@ void subProcessRampSyncExt(int sampleFrames)
                 yp6b = yp6 + fp6b * ( yp6b - yp6 );//HP
                 *audioOut = float(test2*(yp6-(yp6b*hp)));
 
-                delay_inJ=yS;//spl N-1
+                delay_inJ=yS2;//spl N-1
 
 			++pitch;
 			++pulseWidth;
@@ -2567,8 +2573,10 @@ void subProcessSawSyncExt(int sampleFrames)
                 //(*syncIn - delay_inJ)/2;
                 // It's to calculate the value between current slp (*in) and N-1 spl (delay_in) and this one is divised by sample factor.
                 //Just to avoid the Up filter works on same values because it's IIR filter
-                yS = *syncIn + SLp * ( yS - *syncIn );// fixed 440hz Low pass to avoid peaks on synchro signal, better results!
-                double SyncJ=(yS - delay_inJ)/2;
+                yS = *syncIn + SLp * ( yS - *syncIn );// fixed 440hz (SLp) -6 dB Low pass to avoid peaks on synchro signal, better results!
+                yS2 = yS + SLp * ( yS2 - yS );// -12 dB...
+                double SyncJ=(yS2 - delay_inJ)/2;
+
                 for (int j=1; j<2+1; j++)
                 {
 
@@ -2637,7 +2645,7 @@ void subProcessSawSyncExt(int sampleFrames)
                 yp6b = yp6 + fp6b * ( yp6b - yp6 );//HP
                 *audioOut = float(test2*(yp6-(yp6b*hp)));
 
-                delay_inJ=yS;//spl N-1
+                delay_inJ=yS2;//spl N-1
 
 			++pitch;
 			++pulseWidth;
@@ -2696,8 +2704,10 @@ void subProcessTriSyncExt(int sampleFrames)
                 //(*syncIn - delay_inJ)/2;
                 // It's to calculate the value between current slp (*in) and N-1 spl (delay_in) and this one is divised by sample factor.
                 //Just to avoid the Up filter works on same values because it's IIR filter
-                yS = *syncIn + SLp * ( yS - *syncIn );// fixed 440hz Low pass to avoid peaks on synchro signal, better results!
-                double SyncJ=(yS - delay_inJ)/2;
+                yS = *syncIn + SLp * ( yS - *syncIn );// fixed 440hz (SLp) -6 dB Low pass to avoid peaks on synchro signal, better results!
+                yS2 = yS + SLp * ( yS2 - yS );// -12 dB...
+                double SyncJ=(yS2 - delay_inJ)/2;
+
                 for (int j=1; j<2+1; j++)
                 {
 
@@ -2766,7 +2776,7 @@ void subProcessTriSyncExt(int sampleFrames)
                 yp6b = yp6 + fp6b * ( yp6b - yp6 );//HP
                 *audioOut = float(test3*(yp6-(yp6b*hp)));
 
-                delay_inJ=yS;//spl N-1
+                delay_inJ=yS2;//spl N-1
 
 			++pitch;
 			++pulseWidth;
@@ -2838,8 +2848,10 @@ void subProcessPulseSyncExt(int sampleFrames)
                 //(*syncIn - delay_inJ)/2;
                 // It's to calculate the value between current slp (*in) and N-1 spl (delay_in) and this one is divised by sample factor.
                 //Just to avoid the Up filter works on same values because it's IIR filter
-                yS = *syncIn + SLp * ( yS - *syncIn );// fixed 440hz Low pass to avoid peaks on synchro signal, better results!
-                double SyncJ=(yS - delay_inJ)/2;
+                yS = *syncIn + SLp * ( yS - *syncIn );// fixed 440hz (SLp) -6 dB Low pass to avoid peaks on synchro signal, better results!
+                yS2 = yS + SLp * ( yS2 - yS );// -12 dB...
+                double SyncJ=(yS2 - delay_inJ)/2;
+
                 for (int j=1; j<2+1; j++)
                 {
 
@@ -2926,7 +2938,7 @@ void subProcessPulseSyncExt(int sampleFrames)
 
 
 
-                delay_inJ=yS;//spl N-1
+                delay_inJ=yS2;//spl N-1
 
 			++pitch;
 			++pulseWidth;
@@ -2998,8 +3010,10 @@ void subProcessW2W3SyncExt(int sampleFrames)
                 //(*syncIn - delay_inJ)/2;
                 // It's to calculate the value between current slp (*in) and N-1 spl (delay_in) and this one is divised by sample factor.
                 //Just to avoid the Up filter works on same values because it's IIR filter
-                yS = *syncIn + SLp * ( yS - *syncIn );// fixed 440hz Low pass to avoid peaks on synchro signal, better results!
-                double SyncJ=(yS - delay_inJ)/2;
+                yS = *syncIn + SLp * ( yS - *syncIn );// fixed 440hz (SLp) -6 dB Low pass to avoid peaks on synchro signal, better results!
+                yS2 = yS + SLp * ( yS2 - yS );// -12 dB...
+                double SyncJ=(yS2 - delay_inJ)/2;
+
                 for (int j=1; j<2+1; j++)
                 {
 
@@ -3074,7 +3088,7 @@ void subProcessW2W3SyncExt(int sampleFrames)
                 yp6b = yp6 + fp6b * ( yp6b - yp6 );//HP
                 *audioOut = float(test3*test2*(yp6-(yp6b*hp)));
 
-                delay_inJ=yS;//spl N-1
+                delay_inJ=yS2;//spl N-1
 
 			++pitch;
 			++pulseWidth;
@@ -3837,8 +3851,10 @@ void subProcessSineSyncExtEco(int sampleFrames)
                 //(*syncIn - delay_inJ)/2;
                 // It's to calculate the value between current slp (*in) and N-1 spl (delay_in) and this one is divised by sample factor.
                 //Just to avoid the Up filter works on same values because it's IIR filter
-                yS = *syncIn + SLp * ( yS - *syncIn );// fixed 440hz Low pass to avoid peaks on synchro signal, better results!
-                double SyncJ=(yS - delay_inJ)/2;
+                yS = *syncIn + SLp * ( yS - *syncIn );// fixed 440hz (SLp) -6 dB Low pass to avoid peaks on synchro signal, better results!
+                yS2 = yS + SLp * ( yS2 - yS );// -12 dB...
+                double SyncJ=(yS2 - delay_inJ)/2;
+
                 for (int j=1; j<2+1; j++)
                 {
 
@@ -3895,7 +3911,7 @@ void subProcessSineSyncExtEco(int sampleFrames)
                 yp6b = yp6 + fp6b * ( yp6b - yp6 );//HP
                 *audioOut = float(test*(yp6-(yp6b*hp)));
 
-                delay_inJ=yS;//spl N-1
+                delay_inJ=yS2;//spl N-1
 
 			++pitch;
 			++pulseWidth;
@@ -3951,8 +3967,10 @@ void subProcessRampSyncExtEco(int sampleFrames)
                 //(*syncIn - delay_inJ)/2;
                 // It's to calculate the value between current slp (*in) and N-1 spl (delay_in) and this one is divised by sample factor.
                 //Just to avoid the Up filter works on same values because it's IIR filter
-                yS = *syncIn + SLp * ( yS - *syncIn );// fixed 440hz Low pass to avoid peaks on synchro signal, better results!
-                double SyncJ=(yS - delay_inJ)/2;
+                yS = *syncIn + SLp * ( yS - *syncIn );// fixed 440hz (SLp) -6 dB Low pass to avoid peaks on synchro signal, better results!
+                yS2 = yS + SLp * ( yS2 - yS );// -12 dB...
+                double SyncJ=(yS2 - delay_inJ)/2;
+
                 for (int j=1; j<2+1; j++)
                 {
 
@@ -4009,7 +4027,7 @@ void subProcessRampSyncExtEco(int sampleFrames)
                 yp6b = yp6 + fp6b * ( yp6b - yp6 );//HP
                 *audioOut = float(test2*(yp6-(yp6b*hp)));
 
-                delay_inJ=yS;//spl N-1
+                delay_inJ=yS2;//spl N-1
 
 			++pitch;
 			++pulseWidth;
@@ -4065,8 +4083,10 @@ void subProcessSawSyncExtEco(int sampleFrames)
                 //(*syncIn - delay_inJ)/2;
                 // It's to calculate the value between current slp (*in) and N-1 spl (delay_in) and this one is divised by sample factor.
                 //Just to avoid the Up filter works on same values because it's IIR filter
-                yS = *syncIn + SLp * ( yS - *syncIn );// fixed 440hz Low pass to avoid peaks on synchro signal, better results!
-                double SyncJ=(yS - delay_inJ)/2;
+                yS = *syncIn + SLp * ( yS - *syncIn );// fixed 440hz (SLp) -6 dB Low pass to avoid peaks on synchro signal, better results!
+                yS2 = yS + SLp * ( yS2 - yS );// -12 dB...
+                double SyncJ=(yS2 - delay_inJ)/2;
+
                 for (int j=1; j<2+1; j++)
                 {
 
@@ -4123,7 +4143,7 @@ void subProcessSawSyncExtEco(int sampleFrames)
                 yp6b = yp6 + fp6b * ( yp6b - yp6 );//HP
                 *audioOut = float(test2*(yp6-(yp6b*hp)));
 
-                delay_inJ=yS;//spl N-1
+                delay_inJ=yS2;//spl N-1
 
 			++pitch;
 			++pulseWidth;
@@ -4179,8 +4199,10 @@ void subProcessTriSyncExtEco(int sampleFrames)
                 //(*syncIn - delay_inJ)/2;
                 // It's to calculate the value between current slp (*in) and N-1 spl (delay_in) and this one is divised by sample factor.
                 //Just to avoid the Up filter works on same values because it's IIR filter
-                yS = *syncIn + SLp * ( yS - *syncIn );// fixed 440hz Low pass to avoid peaks on synchro signal, better results!
-                double SyncJ=(yS - delay_inJ)/2;
+                yS = *syncIn + SLp * ( yS - *syncIn );// fixed 440hz (SLp) -6 dB Low pass to avoid peaks on synchro signal, better results!
+                yS2 = yS + SLp * ( yS2 - yS );// -12 dB...
+                double SyncJ=(yS2 - delay_inJ)/2;
+
                 for (int j=1; j<2+1; j++)
                 {
 
@@ -4237,7 +4259,7 @@ void subProcessTriSyncExtEco(int sampleFrames)
                 yp6b = yp6 + fp6b * ( yp6b - yp6 );//HP
                 *audioOut = float(test3*(yp6-(yp6b*hp)));
 
-                delay_inJ=yS;//spl N-1
+                delay_inJ=yS2;//spl N-1
 
 			++pitch;
 			++pulseWidth;
@@ -4306,8 +4328,10 @@ void subProcessPulseSyncExtEco(int sampleFrames)
                 //(*syncIn - delay_inJ)/2;
                 // It's to calculate the value between current slp (*in) and N-1 spl (delay_in) and this one is divised by sample factor.
                 //Just to avoid the Up filter works on same values because it's IIR filter
-                yS = *syncIn + SLp * ( yS - *syncIn );// fixed 440hz Low pass to avoid peaks on synchro signal, better results!
-                double SyncJ=(yS - delay_inJ)/2;
+                yS = *syncIn + SLp * ( yS - *syncIn );// fixed 440hz (SLp) -6 dB Low pass to avoid peaks on synchro signal, better results!
+                yS2 = yS + SLp * ( yS2 - yS );// -12 dB...
+                double SyncJ=(yS2 - delay_inJ)/2;
+
                 for (int j=1; j<2+1; j++)
                 {
 
@@ -4377,7 +4401,7 @@ void subProcessPulseSyncExtEco(int sampleFrames)
 
 
 
-                delay_inJ=yS;//spl N-1
+                delay_inJ=yS2;//spl N-1
 
 			++pitch;
 			++pulseWidth;
@@ -4446,8 +4470,10 @@ void subProcessW2W3SyncExtEco(int sampleFrames)
                 //(*syncIn - delay_inJ)/2;
                 // It's to calculate the value between current slp (*in) and N-1 spl (delay_in) and this one is divised by sample factor.
                 //Just to avoid the Up filter works on same values because it's IIR filter
-                yS = *syncIn + SLp * ( yS - *syncIn );// fixed 440hz Low pass to avoid peaks on synchro signal, better results!
-                double SyncJ=(yS - delay_inJ)/2;
+                yS = *syncIn + SLp * ( yS - *syncIn );// fixed 440hz (SLp) -6 dB Low pass to avoid peaks on synchro signal, better results!
+                yS2 = yS + SLp * ( yS2 - yS );// -12 dB...
+                double SyncJ=(yS2 - delay_inJ)/2;
+
                 for (int j=1; j<2+1; j++)
                 {
 
@@ -4506,7 +4532,7 @@ void subProcessW2W3SyncExtEco(int sampleFrames)
                 yp6b = yp6 + fp6b * ( yp6b - yp6 );//HP
                 *audioOut = float(test3*test2*(yp6-(yp6b*hp)));
 
-                delay_inJ=yS;//spl N-1
+                delay_inJ=yS2;//spl N-1
 
 			++pitch;
 			++pulseWidth;

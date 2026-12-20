@@ -1,4 +1,4 @@
-Last update, version 1.15: 2026/12/19
+Last update, version 1.15: 2026/12/20
 
 Source code of 22 SEM modules, grouped in only one SEM.
 Include my SampleOscillator3 prefab extracted of my Kx PolyMod plug-in! Inside the SEM, there is midi modules, tools modules and my customized SE modules for special features :  Scope V4 (with variable buffer), WaveRecorder3 (Kx Wavetracer sampling features), sampleoscillator3 (GUI SF2 loading to avoid DSP drops), Polyblep oscillator with my 8 order IIR filters done with Winfilter (Chebychev, fc 20k, fs 384k rp 0.5dB, fs 192k rp 1dB, fs 96k rp 1dB) to add oversampling features on this one.
@@ -62,12 +62,12 @@ https://github.com/JeffMcClintock/synthedit-module-example
 - Less CPU use with SINE processes.
 - Phase mod same of OscillatorHD, phase, etc...
 
-2026/12/19
+2026/12/20
 
 Fixed bugs on WT and PolyBlep oscillators:
 
 - Noise when tne input of the external synchronization is not plugged.
-- Added LpF on the external Sync input, to avoid possible oversampling artefacts.
+- Added LpF on the external Sync input, to avoid possible oversampling artefacts, better quality.
 
 *****************************
 
@@ -77,7 +77,7 @@ Here my URL, to download KX77FREE plugins:
 
 https://kx77free.pages-perso.free.fr
 
-Claudia Kalensky (KX77FREE), 2026/12/19
+Claudia Kalensky (KX77FREE), 2026/12/20
 
 
 # CK_tools - Only one Plugin ^^ for you.
