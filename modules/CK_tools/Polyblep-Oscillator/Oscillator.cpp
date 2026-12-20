@@ -1347,7 +1347,7 @@ void subProcessSineSyncExt(int sampleFrames)
 
                         double syncPrevious = msync;
                         double syncCurrent = UoverA[i];
-                        if (syncPrevious < 0.0 && syncCurrent >= 0.0 && yS > 0.0)
+                        if (syncPrevious < 0.0 && syncCurrent >= 0.0 && yS2 > 0.0)
                         {
                             double difference = (syncCurrent - syncPrevious);
                             double crossing = std::fmax(0.0,std::fmin(1.0,-syncPrevious / difference));
@@ -1468,7 +1468,7 @@ void subProcessRampSyncExt(int sampleFrames)
 
                         double syncPrevious = msync;
                         double syncCurrent = UoverA[i];
-                        if (syncPrevious < 0.0 && syncCurrent >= 0.0 && yS > 0.0)
+                        if (syncPrevious < 0.0 && syncCurrent >= 0.0 && yS2 > 0.0)
                         {
                             double difference = (syncCurrent - syncPrevious);
                             double crossing = std::fmax(0.0,std::fmin(1.0,-syncPrevious / difference));
@@ -1588,7 +1588,7 @@ void subProcessSawSyncExt(int sampleFrames)
 
                         double syncPrevious = msync;
                         double syncCurrent = UoverA[i];
-                        if (syncPrevious < 0.0 && syncCurrent >= 0.0 && yS > 0.0)
+                        if (syncPrevious < 0.0 && syncCurrent >= 0.0 && yS2 > 0.0)
                         {
                             double difference = (syncCurrent - syncPrevious);
                             double crossing = std::fmax(0.0,std::fmin(1.0,-syncPrevious / difference));
@@ -1707,7 +1707,7 @@ void subProcessTriSyncExt(int sampleFrames)
 
                         double syncPrevious = msync;
                         double syncCurrent = UoverA[i];
-                        if (syncPrevious < 0.0 && syncCurrent >= 0.0 && yS > 0.0)
+                        if (syncPrevious < 0.0 && syncCurrent >= 0.0 && yS2 > 0.0)
                         {
                             double difference = (syncCurrent - syncPrevious);
                             double crossing = std::fmax(0.0,std::fmin(1.0,-syncPrevious / difference));
@@ -1846,7 +1846,7 @@ void subProcessPulseSyncExt(int sampleFrames)
 
                         double syncPrevious = msync;
                         double syncCurrent = UoverA[i];
-                        if (syncPrevious < 0.0 && syncCurrent >= 0.0 && yS > 0.0)
+                        if (syncPrevious < 0.0 && syncCurrent >= 0.0 && yS2 > 0.0)
                         {
                             double difference = (syncCurrent - syncPrevious);
                             double crossing = std::fmax(0.0,std::fmin(1.0,-syncPrevious / difference));
